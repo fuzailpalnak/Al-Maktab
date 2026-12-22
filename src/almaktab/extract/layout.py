@@ -1,0 +1,300 @@
+"""Turn the glyphs of one block into logical-order text.
+
+PDF producers (Word, macOS Quartz) draw right-to-left text in *visual* left-to-right order, one
+glyph at a time, where a glyph may stand for several letters (Nastaleeq / Naskh ligatures).
+Generic extractors reverse *characters*, which scrambles every ligature (اہلل instead of اللہ).
+We reverse *glyph units* instead, then restore embedded left-to-right runs (Latin, numbers).
+
+Combining marks (harakat) are drawn as separate zero-advance glyphs; they are attached to the
+base glyph whose box contains the mark's centre, at the letter position inside a ligature.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from statistics import median
+
+from .model import Glyph
+from .text import LTR, NEUTRAL, NUM, NUMBER_JOINERS, RTL, all_marks, is_mark, text_class
+
+
+@dataclass(slots=True)
+class Unit:
+    """A base glyph plus the marks drawn on it; the atom of reordering."""
+
+    glyph: Glyph | None  # None for synthetic spaces
+    text: str
+    cls: str
+    sup: bool = False
+    mark_glyphs: list[Glyph] = field(default_factory=list)
+
+    @property
+    def is_space(self) -> bool:
+        return self.text.isspace()
+
+
+@dataclass(slots=True)
+class Line:
+    baseline: float
+    size: float
+    glyphs: list[Glyph] = field(default_factory=list)
+    sup: set[int] = field(default_factory=set)  # id() of superscript glyphs
+
+
+def block_direction(glyphs: list[Glyph]) -> str:
+    rtl = ltr = 0
+    for g in glyphs:
+        if g.note == "symbol":
+            continue  # an honorific is Arabic in any language: it says nothing about direction
+        for ch in g.text:
+            c = text_class(ch)
+            if c == RTL:
+                rtl += 1
+            elif c == LTR:
+                ltr += 1
+    return "rtl" if rtl and rtl >= ltr else "ltr"
+
+
+def build_lines(glyphs: list[Glyph], component=None) -> tuple[list[Line], dict[int, list[tuple[int, Glyph]]]]:
+    """Group one page's glyphs of a block into lines; attach marks. Returns lines + attachments."""
+    is_dot = lambda g: g.note == "dot" or all_marks(g.text)
+    bases = [g for g in glyphs if not is_dot(g)]
+    marks = [g for g in glyphs if is_dot(g)]
+    sized = [g.size for g in bases if not g.text.isspace()] or [g.size for g in glyphs] or [10.0]
+    med = median(sized)
+    normal = sorted((g for g in bases if g.size >= 0.8 * med), key=lambda g: (g.baseline, g.x0))
+    small = [g for g in bases if g.size < 0.8 * med]
+
+    lines: list[Line] = []
+    for g in normal:
+        cur = lines[-1] if lines else None
+        if cur and abs(g.baseline - cur.baseline) <= 0.3 * max(g.size, cur.size):
+            cur.glyphs.append(g)
+        else:
+            lines.append(Line(g.baseline, g.size, [g]))
+
+    # Nastaleeq cascades: a lone glyph or two drawn off the baseline (raised dots, the start of
+    # a stacked word) is part of the nearest real line, not a line of its own.
+    major = [ln for ln in lines if len(ln.glyphs) > 2 or any(g.text.isspace() for g in ln.glyphs)]
+    if major and len(major) < len(lines):
+        for ln in [ln for ln in lines if ln not in major]:
+            near = min(major, key=lambda m: abs(m.baseline - ln.baseline))
+            if abs(near.baseline - ln.baseline) <= 0.8 * max(near.size, ln.size):
+                near.glyphs.extend(ln.glyphs)
+                ln.glyphs = []
+        lines = [ln for ln in lines if ln.glyphs]
+
+    # Small glyphs: footnote markers (raised) or small inline text on an existing line.
+    for g in small:
+        best, best_d = None, None
+        for ln in lines:
+            rise = ln.baseline - g.baseline
+            if -0.25 * ln.size <= rise <= 0.8 * ln.size:
+                d = abs(rise)
+                if best_d is None or d < best_d:
+                    best, best_d = ln, d
+        if best is None:
+            lines.append(Line(g.baseline, g.size, [g]))
+            continue
+        best.glyphs.append(g)
+        if best.baseline - g.baseline > 0.15 * best.size:
+            best.sup.add(id(g))
+    lines.sort(key=lambda ln: ln.baseline)
+
+    attached: dict[int, list[tuple[int, Glyph]]] = {}
+    used_hints: dict[int, list[int]] = {}
+    for m in sorted(marks, key=lambda g: g.seq):
+        _attach_mark(m, lines, attached, component, used_hints)
+    return lines, attached
+
+
+def _attach_mark(m: Glyph, lines: list[Line], attached: dict[int, list[tuple[int, Glyph]]],
+                 component=None, used_hints: dict[int, list[int]] | None = None) -> None:
+    if not lines:
+        return
+    if m.owner >= 0:
+        # A letter's own dots: known from the stream, wherever they are drawn. In a Nastaleeq
+        # cascade dots can sit closer to the line above than to their own.
+        base = next((g for ln in lines for g in ln.glyphs if g.seq == m.owner), None)
+        if base is not None:
+            attached.setdefault(id(base), []).append((max(len(base.text) - 1, 0), m))
+            return
+    line = min(lines, key=lambda ln: abs(ln.baseline - m.baseline))
+    mc = (m.x0 + m.x1) / 2
+    candidates = [g for g in line.glyphs if not g.text.isspace()]
+    if not candidates:
+        line.glyphs.append(m)
+        return
+    # Word and macOS both draw a mark immediately before the letter it belongs to. Geometry
+    # alone is ambiguous where letters meet (a damma at the boundary of م and له), so the next
+    # letter in drawing order wins when it is close in the stream and plausibly under the mark.
+    following = [g for g in candidates if g.seq > m.seq]
+    nxt = min(following, key=lambda g: g.seq) if following else None
+    if (nxt is not None and nxt.seq - m.seq <= 4
+            and nxt.x0 - 0.5 * nxt.size <= mc <= nxt.x1 + 0.5 * nxt.size):
+        base = nxt
+    else:
+        inside = [g for g in candidates if g.x0 - 0.01 <= mc <= g.x1 + 0.01]
+        pool = inside or candidates
+        base = min(pool, key=lambda g: abs((g.x0 + g.x1) / 2 - mc))
+    # Which letter of a ligature does the mark sit on? First ask the PDF's own text: Word maps
+    # a ligature to the text of one occurrence, so a same mark there names its letter (لِح).
+    letters = [i for i, ch in enumerate(base.text) if not is_mark(ch)]
+    idx = letters[-1] if letters else 0
+    # 1. the font's own ligature anchors; 2. the PDF's text (each hint used once);
+    # 3. the mark's position across the ligature's width.
+    anchored = component(base, m) if component and len(letters) > 1 else None
+    used = (used_hints if used_hints is not None else {}).setdefault(id(base), [])
+    hinted = None if anchored is not None else _hinted_letter(base, m.text, skip=used)
+    if anchored is not None and anchored < len(letters):
+        idx = letters[anchored]
+    elif hinted is not None and hinted[0] < len(letters):
+        idx = letters[hinted[0]]
+        used.append(hinted[1])
+    elif len(letters) > 1 and base.x1 > base.x0:
+        frac = (base.x1 - mc) / (base.x1 - base.x0)
+        if text_class(base.text) == LTR:
+            frac = 1 - frac
+        idx = letters[min(len(letters) - 1, max(0, int(frac * len(letters))))]
+    attached.setdefault(id(base), []).append((idx, m))
+
+
+def _hinted_letter(base: Glyph, mark: str, skip: list[int]) -> tuple[int, int] | None:
+    """(letter index, hint position) where the PDF's ToUnicode text places `mark`, skipping
+    hint positions already used by another drawn mark."""
+    if not mark or not base.hint or len([c for c in base.text if not is_mark(c)]) < 2:
+        return None
+    letter = -1
+    for pos, ch in enumerate(base.hint):
+        if is_mark(ch):
+            if ch == mark[0] and letter >= 0 and pos not in skip:
+                return letter, pos
+        else:
+            letter += 1
+    return None
+
+
+def _unit(g: Glyph, sup: bool, marks: list[tuple[int, Glyph]] | None) -> Unit:
+    text = g.text
+    mark_glyphs: list[Glyph] = []
+    if marks:
+        # Insert marks after their letter (and after marks already there), right to left.
+        pieces = list(text)
+        inserts: dict[int, str] = {}
+        own = [c for c in text if is_mark(c)]
+        for idx, m in marks:
+            mark_glyphs.append(m)
+            # ToUnicode may already carry some of this mark's characters (a glyph the font
+            # cannot identify keeps its text, marks included): add only what is new, so a
+            # drawn shadda-fatha on نَ gives نَّ, not نََّ.
+            new = ""
+            for c in m.text:
+                if c in own:
+                    own.remove(c)
+                else:
+                    new += c
+            if new:
+                inserts[idx] = inserts.get(idx, "") + new
+        text = "".join(ch + inserts.get(i, "") for i, ch in enumerate(pieces))
+    return Unit(g, text, text_class(g.text), sup, mark_glyphs)
+
+
+def visual_units(line: Line, attached: dict[int, list[tuple[int, Glyph]]],
+                 removed: list[Glyph] | None = None) -> list[Unit]:
+    """Units of a line in left-to-right visual order, with implicit spaces made explicit.
+    Space glyphs found invisible are left out, and appended to `removed`."""
+    # Zero-width glyphs sharing an edge with a wide one sit at its left boundary: x1 breaks ties.
+    gl = sorted(line.glyphs, key=lambda g: (round(g.x0, 1), g.x1, g.seq))
+    # Producers that draw real space glyphs never need gap-based spaces; Nastaleeq glyph boxes
+    # leave gaps inside words, so guessing there would split words.
+    implicit = not any(g.text.isspace() for g in gl)
+    keep = [not _invisible_space(gl, i) for i in range(len(gl))]
+    if removed is not None:
+        removed.extend(g for g, k in zip(gl, keep, strict=True) if not k)
+    gl = [g for g, k in zip(gl, keep, strict=True) if k]
+    out: list[Unit] = []
+    prev: Glyph | None = None
+    for g in gl:
+        if implicit and prev is not None and not g.text.isspace() and not prev.text.isspace():
+            gap = g.x0 - prev.x1
+            if gap > 0.25 * min(g.size, prev.size):
+                out.append(Unit(None, " ", NEUTRAL))
+        out.append(_unit(g, id(g) in line.sup, attached.get(id(g))))
+        prev = g
+    return out
+
+
+def _invisible_space(gl: list[Glyph], i: int) -> bool:
+    """A space glyph that occupies no visible room: the next glyph is drawn on top of it
+    (Urdu typists' habit of spacing after non-joining letters, e.g. اُ سے; Word's kerning of a
+    final ن back over a space typed after و), or a zero-width separator inside a number (۴ ۰)."""
+    g = gl[i]
+    if not g.text.isspace():
+        return False
+    width = g.x1 - g.x0
+    if width > 0.1 * g.size:
+        # gl is sorted by x0: only neighbours within a few places can start on the space
+        lo, hi = max(0, i - 8), min(len(gl), i + 9)
+        for h in gl[lo:hi]:
+            if h.note == "dot" or h.text.isspace() or all_marks(h.text):
+                continue
+            if g.x0 - 0.01 <= h.x0 < g.x0 + 0.3 * width:
+                return True
+            # a letter on the same baseline whose box spans the whole space: no room of its own.
+            # (Partial overlap is ordinary kerning next to a real, visible gap.)
+            if (abs(h.baseline - g.baseline) <= 0.3 * g.size
+                    and h.x0 <= g.x0 + 0.1 * width and h.x1 >= g.x1 - 0.1 * width):
+                return True
+    if width <= 0.1 * g.size and 0 < i < len(gl) - 1:
+        return text_class(gl[i - 1].text) == NUM and text_class(gl[i + 1].text) == NUM
+    return False
+
+
+def to_logical(units: list[Unit], rtl: bool) -> list[Unit]:
+    """Inverse bidi for one line: visual left-to-right units -> logical order."""
+    if not rtl:
+        out: list[Unit] = []
+        i = 0
+        while i < len(units):
+            if units[i].cls != RTL:
+                out.append(units[i])
+                i += 1
+                continue
+            j, last = i, i
+            while j < len(units) and units[j].cls != LTR:
+                if units[j].cls == RTL:
+                    last = j
+                j += 1
+            out.extend(to_logical(units[i : last + 1], rtl=True))
+            i = last + 1
+        return out
+
+    seq = units[::-1]
+    out = []
+    i = 0
+    while i < len(seq):
+        u = seq[i]
+        if u.cls in (LTR, NUM):
+            j, last, has_latin = i, i, False
+            while j < len(seq) and seq[j].cls != RTL:
+                if seq[j].cls in (LTR, NUM):
+                    last = j
+                    has_latin |= seq[j].cls == LTR
+                j += 1
+            if not has_latin:  # pure number: join only across tight separators (7/311, 2.5)
+                last = i
+                while last + 1 < len(seq):
+                    nxt = seq[last + 1]
+                    if nxt.cls == NUM:
+                        last += 1
+                    elif nxt.text in NUMBER_JOINERS and last + 2 < len(seq) and seq[last + 2].cls == NUM:
+                        last += 2
+                    else:
+                        break
+            out.extend(seq[i : last + 1][::-1])
+            i = last + 1
+            continue
+        # No bracket mirroring: Word and Quartz map mirrored glyphs to the logical character.
+        out.append(u)
+        i += 1
+    return out

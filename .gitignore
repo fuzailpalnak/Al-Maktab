@@ -1,3 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+out/
+.env
+secrets/*
+!secrets/.gitignore
+var/
+fonts-incoming/
+
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -220,4 +231,4 @@ marimo/_lsp/
 __marimo__/
 
 # Streamlit
-.streamlit/secrets.toml
+.streamlit/secrets.tomldata/

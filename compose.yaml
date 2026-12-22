@@ -1,0 +1,65 @@
+# Local stack: Postgres, a one-shot migration, the API, and extraction workers.
+#   docker compose up -d --build
+#   docker compose run --rm worker almaktab ingest-local /data
+#   docker compose up -d --scale worker=4      # more workers: Postgres hands out jobs
+name: almaktab
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: almaktab:dev
+  environment:
+    ALMAKTAB_DATABASE_URL: postgresql://almaktab:almaktab@db:5432/almaktab
+    ALMAKTAB_LOCAL_ROOT: /data
+    ALMAKTAB_DRIVE_CREDENTIALS: ${ALMAKTAB_DRIVE_CREDENTIALS:-}
+    ALMAKTAB_DRIVE_FOLDER_ID: ${ALMAKTAB_DRIVE_FOLDER_ID:-}
+  volumes:
+    - ./data:/data:ro
+    - ./secrets:/secrets:ro
+    - ./src:/app/src:ro   # development: code edits apply on restart, no rebuild
+    - ./var/fontbank:/app/var/fontbank:ro   # shaping fonts + lexicons (almaktab fontbank ...)
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: almaktab
+      POSTGRES_PASSWORD: almaktab
+      POSTGRES_DB: almaktab
+    ports:
+      - "5433:5432"   # 5432 is often taken by another local Postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U almaktab -d almaktab"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["almaktab", "migrate"]
+    restart: "no"
+
+  api:
+    <<: *app
+    command: ["almaktab", "api", "--port", "8000", "--workers", "2"]
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["almaktab", "worker", "--concurrency", "0"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

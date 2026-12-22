@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://almaktab:almaktab@localhost:5433/almaktab"
     db_pool_min: int = 1
     db_pool_max: int = 10
+    reader_password: str | None = None  # `migrate` lets the API's read-only role log in with it
 
     # Google Drive: path to a service-account JSON key with read access to the library folder.
     drive_credentials: str | None = None

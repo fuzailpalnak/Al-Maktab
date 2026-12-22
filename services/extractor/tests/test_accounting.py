@@ -16,8 +16,8 @@ from almaktab.extract.model import Glyph
 from almaktab.extract.text import all_marks, text_class
 from almaktab.extract.verify import _pdf_tokens, mark_owners
 
-DATA = Path(__file__).resolve().parent.parent / "data"
-BANK = Path(__file__).resolve().parent.parent / "var" / "fontbank" / "index.json"
+DATA = Path(__file__).resolve().parents[3] / "data"
+BANK = Path(__file__).resolve().parents[3] / "var" / "fontbank" / "index.json"
 
 
 # --- ledger ------------------------------------------------------------------------------------

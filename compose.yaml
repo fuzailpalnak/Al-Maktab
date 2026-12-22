@@ -6,18 +6,18 @@ name: almaktab
 
 x-app: &app
   build:
-    context: .
-    dockerfile: docker/Dockerfile
+    context: ./services/extractor
   image: almaktab:dev
   environment:
     ALMAKTAB_DATABASE_URL: postgresql://almaktab:almaktab@db:5432/almaktab
+    ALMAKTAB_READER_PASSWORD: ${ALMAKTAB_READER_PASSWORD:-almaktab_reader}
     ALMAKTAB_LOCAL_ROOT: /data
     ALMAKTAB_DRIVE_CREDENTIALS: ${ALMAKTAB_DRIVE_CREDENTIALS:-}
     ALMAKTAB_DRIVE_FOLDER_ID: ${ALMAKTAB_DRIVE_FOLDER_ID:-}
   volumes:
     - ./data:/data:ro
     - ./secrets:/secrets:ro
-    - ./src:/app/src:ro   # development: code edits apply on restart, no rebuild
+    - ./services/extractor/src:/app/src:ro   # development: code edits apply on restart, no rebuild
     - ./var/fontbank:/app/var/fontbank:ro   # shaping fonts + lexicons (almaktab fontbank ...)
   depends_on:
     db:
@@ -50,6 +50,23 @@ services:
     command: ["almaktab", "api", "--port", "8000", "--workers", "2"]
     ports:
       - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # The public, read-only API for the frontend (apps/api). `api` above is the extractor's own.
+  library-api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: almaktab-library-api:dev
+    environment:
+      ALMAKTAB_API_DATABASE_URL: postgresql://almaktab_reader:${ALMAKTAB_READER_PASSWORD:-almaktab_reader}@db:5432/almaktab
+      ALMAKTAB_API_CORS_ORIGINS: ${ALMAKTAB_API_CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./data:/data:ro
     depends_on:
       migrate:
         condition: service_completed_successfully

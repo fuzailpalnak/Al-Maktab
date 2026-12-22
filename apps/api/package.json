@@ -1,0 +1,24 @@
+{
+  "name": "@almaktab/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.ts",
+    "start": "node src/server.ts",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@almaktab/contracts": "*",
+    "@fastify/compress": "^9.4.2",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/etag": "^6.2.2",
+    "@fastify/static": "^11.0.0",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^6.1.5",
+    "@fastify/type-provider-typebox": "^6.3.1",
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1",
+    "typebox": "^1.4.12"
+  }
+}

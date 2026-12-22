@@ -10,7 +10,8 @@ import orjson
 import psycopg
 from psycopg.types.json import Jsonb
 
-from ..extract.model import Document
+from ..extract.model import Annotation, Block, Document, PageBox
+from ..extract.passages import build_passages
 from ..extract.text import to_search
 
 # --- source files & jobs ----------------------------------------------------------------------
@@ -106,7 +107,8 @@ def requeue_stale(conn: psycopg.Connection, minutes: int) -> int:
 
 
 def save_document(conn: psycopg.Connection, source_file_id: int, doc: Document) -> int:
-    """Store one extraction atomically and make it the file's current document."""
+    """Store one extraction atomically and make it the file's current document, and the current
+    text of its book if this is the file the book is read from."""
     with conn.transaction():
         conn.execute("UPDATE source_files SET sha256 = %s WHERE id = %s", (doc.sha256, source_file_id))
         conn.execute(
@@ -156,7 +158,103 @@ def save_document(conn: psycopg.Connection, source_file_id: int, doc: Document) 
             ) as cp:
                 for row in quran:
                     cp.write_row(row)
+
+        work_id, is_source = _assign_work(conn, source_file_id, doc)
+        conn.execute("UPDATE documents SET work_id = %s WHERE id = %s", (work_id, document_id))
+        if is_source:
+            conn.execute("UPDATE works SET current_document_id = %s WHERE id = %s", (document_id, work_id))
+            save_passages(conn, work_id, document_id, doc.blocks)
     return document_id
+
+
+# --- books (works) and passages ------------------------------------------------------------------
+
+
+def _assign_work(conn: psycopg.Connection, source_file_id: int, doc: Document) -> tuple[int, bool]:
+    """The book this file belongs to, and whether the book is read from this very file.
+
+    A file keeps its book for good, so re-extracting or updating it never changes the book's id.
+    A new file with the same bytes as a known one joins that book as a second copy; a copy whose
+    content has since changed becomes a book of its own.
+    """
+    # Two workers may be storing two copies of one new PDF at the same moment.
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 727002))", (doc.sha256,))
+    own = conn.execute(
+        """
+        SELECT w.id, w.source_file_id, src.sha256
+          FROM source_files f JOIN works w ON w.id = f.work_id
+          LEFT JOIN source_files src ON src.id = w.source_file_id
+         WHERE f.id = %s
+        """,
+        (source_file_id,),
+    ).fetchone()
+    if own and own["source_file_id"] == source_file_id:
+        return own["id"], True
+    if own and own["sha256"] == doc.sha256:
+        return own["id"], False
+    twin = conn.execute(
+        """
+        SELECT w.id FROM works w JOIN source_files src ON src.id = w.source_file_id
+         WHERE src.sha256 = %s AND src.id <> %s ORDER BY w.id LIMIT 1
+        """,
+        (doc.sha256, source_file_id),
+    ).fetchone()
+    work_id = twin["id"] if twin else conn.execute(
+        "INSERT INTO works (title, source_file_id) VALUES (%s, %s) RETURNING id", (doc.title, source_file_id)
+    ).fetchone()["id"]
+    conn.execute("UPDATE source_files SET work_id = %s WHERE id = %s", (work_id, source_file_id))
+    return work_id, twin is None
+
+
+def save_passages(conn: psycopg.Connection, work_id: int, document_id: int, blocks: list[Block]) -> int:
+    """Replace the book's passages with those of `blocks`."""
+    passages = build_passages(blocks)
+    conn.execute("DELETE FROM passages WHERE work_id = %s", (work_id,))
+    with conn.cursor().copy(
+        "COPY passages (work_id, ordinal, document_id, kind, section_ordinal, page_start, page_end,"
+        " block_ordinals, footnotes, anchor_ordinal, text, text_search, refs_search, refs) FROM STDIN"
+    ) as cp:
+        for p in passages:
+            cp.write_row((
+                work_id, p.ordinal, document_id, p.kind, p.section, p.page_start, p.page_end,
+                p.blocks, p.footnotes, p.anchor, p.text, p.text_search, p.refs_search,
+                orjson.dumps([asdict(r) for r in p.references]).decode(),
+            ))
+    return len(passages)
+
+
+def rebuild_passages(conn: psycopg.Connection) -> dict[str, int]:
+    """Build every book's passages again from its stored blocks, e.g. after their rules changed."""
+    counts = {}
+    for w in conn.execute(
+        "SELECT id, title, current_document_id AS doc FROM works WHERE current_document_id IS NOT NULL ORDER BY id"
+    ).fetchall():
+        rows = conn.execute(
+            """SELECT ordinal, section_ordinal, kind, level, label, lang, direction, text, boxes, annotations
+                 FROM blocks WHERE document_id = %s ORDER BY ordinal""",
+            (w["doc"],),
+        ).fetchall()
+        blocks = [Block(
+            ordinal=r["ordinal"], kind=r["kind"], text=r["text"], lang=r["lang"], direction=r["direction"],
+            boxes=[PageBox(**x) for x in r["boxes"]], level=r["level"], label=r["label"],
+            annotations=[Annotation(**a) for a in r["annotations"]], section=r["section_ordinal"],
+        ) for r in rows]
+        counts[f"{w['id']} {w['title']}"] = save_passages(conn, w["id"], w["doc"], blocks)
+    return counts
+
+
+def list_works(conn: psycopg.Connection) -> list[dict]:
+    return conn.execute(
+        """SELECT w.id, w.title, w.title_ur, w.title_ar, w.title_roman, w.author, d.page_count
+             FROM works w LEFT JOIN documents d ON d.id = w.current_document_id ORDER BY w.id"""
+    ).fetchall()
+
+
+def set_work_titles(conn: psycopg.Connection, work_id: int, values: dict[str, str]) -> bool:
+    """Set the given fields only; an empty string clears one."""
+    assert values and values.keys() <= {"title_ur", "title_ar", "title_roman", "author"}
+    sets = ", ".join(f"{k} = nullif(%({k})s, '')" for k in values)
+    return conn.execute(f"UPDATE works SET {sets} WHERE id = %(id)s", {**values, "id": work_id}).rowcount == 1
 
 
 def list_documents(conn: psycopg.Connection, limit: int = 50, offset: int = 0) -> list[dict]:

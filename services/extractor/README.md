@@ -1,4 +1,4 @@
-# Al-Maktab: PDF digitisation and storage service
+# Extractor: PDF digitisation and storage service
 
 Turns the library's PDFs (Arabic, Urdu Nastaleeq and Roman Urdu, mostly exported from MS Word)
 into structured digital text in PostgreSQL, keeps every paragraph linked to its page in the
@@ -14,17 +14,22 @@ Google Drive ──sync──▶ source_files ──▶ jobs (queue) ──▶ w
 
 ## Quick start
 
+Run every command from the repository root.
+
 ```bash
 # 1. Font bank (once, and again when new fonts appear): shaping-capable copies of the PDFs' fonts
-docker run --rm -v "$PWD":/app -w /app almaktab:dev sh -c '
+docker run --rm -v "$PWD":/repo -w /repo -e PYTHONPATH=services/extractor/src almaktab:dev sh -c '
   almaktab fontbank add --font fonts-incoming/*.ttf --pdf data/*.pdf &&
   almaktab fontbank harvest --pdf data/*.pdf &&
-  almaktab fontbank lexicon --words resources/wordlists/urduhack-words.txt'
+  almaktab fontbank lexicon --words services/extractor/resources/wordlists/urduhack-words.txt'
 
 # 2. Services and ingestion
 docker compose up -d --build                           # Postgres :5433, API :8000, workers
 docker compose exec worker almaktab ingest-local /data # queue the PDFs in ./data
 docker compose exec worker almaktab reextract          # after upgrading the extractor
+docker compose exec worker almaktab passages           # after changing only the passage rules
+docker compose exec worker almaktab books              # list books; set titles with:
+docker compose exec worker almaktab books 9 --title-ur '...' --title-roman '...'
 curl 'localhost:8000/search?q=انما الاعمال بالنيات'
 ```
 
@@ -183,7 +188,19 @@ and 67 words whose letters were lost from a ligature that ToUnicode mapped to a 
 The bank (`var/fontbank/`) and downloaded fonts (`fonts-incoming/`) are kept out of git:
 these are third-party fonts, so mount them, don't publish them.
 
-## Data model (`src/almaktab/storage/migrations/001_init.sql`)
+## Data model (`src/almaktab/storage/migrations/`)
+
+This service is the only writer and owns the schema. Other services read.
+
+- `works`: the books. **Use `works.id` in links**: it never changes, while document ids change on
+  every re-extraction. `current_document_id` is the text to show. Titles per script are entered by
+  hand (NULL = not given). Files with identical bytes share one book; an updated file keeps its book.
+- `passages`: what Arabic search runs on (`extract/passages.py`). The books print one hadith as
+  several short blocks with the reference on its own line; a passage joins them, with its
+  references (`extract/references.py`: work, volume, page, number, grade), pages, and footnotes.
+  Arabic footnotes are passages too (`kind = 'footnote'`, `anchor_ordinal` = the passage that
+  refers to them). In `tsv`, weight A is the text and D the references. Current text only.
+  `refs[].start/end` count Unicode code points; JavaScript strings count UTF-16 units.
 
 - `source_files`: Drive id or local path, md5 and sha256.
 - `documents`: one **immutable** extraction per file and extractor version. Re-extracting moves
@@ -217,9 +234,9 @@ design stays the same.
 ## Development
 
 ```bash
-docker build -f docker/Dockerfile -t almaktab:dev .
-docker run --rm -v "$PWD":/app -w /app almaktab:dev python -m pytest -q   # unit tests + golden tests on data/
-docker run --rm -v "$PWD":/app -w /app almaktab:dev ruff check src tests
+docker compose build
+docker run --rm -v "$PWD":/repo -w /repo/services/extractor almaktab:dev python -m pytest -q   # unit tests + golden tests on data/
+docker run --rm -v "$PWD":/repo -w /repo/services/extractor almaktab:dev ruff check src tests
 ```
 
-The compose stack mounts `./src`, so code changes take effect after `docker compose restart worker api`.
+The compose stack mounts `services/extractor/src`, so code changes take effect after `docker compose restart worker api`.

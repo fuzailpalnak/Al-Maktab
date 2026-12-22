@@ -8,7 +8,7 @@ from almaktab.extract.headings import Style, mark_headings, section_title
 from almaktab.extract.model import Annotation, Block, PageBox
 from almaktab.extract.pipeline import extract_pdf
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 PROSE = "یہ اردو کی ایک لمبی عبارت ہے جو کئی سطروں پر پھیلی ہوئی ہے اور کتاب کا عام متن ہے " * 3
 
 

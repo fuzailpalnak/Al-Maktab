@@ -8,7 +8,7 @@ import pytest
 
 from almaktab.extract.pipeline import extract_pdf
 
-DATA = Path(__file__).resolve().parent.parent / "data"
+DATA = Path(__file__).resolve().parents[3] / "data"
 
 
 def _doc(name: str):
@@ -68,7 +68,7 @@ def test_untagged_fallback_on_quartz_pdf():
 
 # --- vocalised Arabic: font-proven glyph identity and mark placement ------------------------
 
-BANK = Path(__file__).resolve().parent.parent / "var" / "fontbank" / "index.json"
+BANK = Path(__file__).resolve().parents[3] / "var" / "fontbank" / "index.json"
 _DOUBLE_VOWEL = re.compile(r"[\u064B-\u0650\u0652]\u0651?[\u064B-\u0650\u0652]")
 
 

@@ -6,6 +6,7 @@ import hashlib
 import re
 import time
 from collections import Counter, defaultdict
+from dataclasses import replace
 from pathlib import Path
 
 import pymupdf
@@ -299,6 +300,8 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
             if a.kind == "footnote_ref":
                 a.data["label"] = re.sub(r"[^0-9٠-٩۰-۹]", "", a.data["label"]) or a.data["label"]
 
+    if typed := _promote_typed_footnotes(blocks):
+        blocks = _merge_footnote_continuations(blocks)
     _link_footnotes(blocks)
     headings = mark_headings(blocks, styles)
 
@@ -311,6 +314,7 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
         "pages": len(doc),
         "blocks": len(blocks),
         "footnotes": sum(b.kind == "footnote" for b in blocks),
+        "footnotes_typed_by_hand": typed,
         "headings": sum(b.kind == "heading" for b in blocks),
         "headings_from_style": headings["promoted"],
         "heading_tags_ignored": headings["demoted"],
@@ -417,9 +421,42 @@ def _split_label(text: str, ann: list[Annotation]) -> tuple[str | None, str, lis
     return label, rest.strip(), [a for a in ann if a.start >= 0]
 
 
+def _promote_typed_footnotes(blocks: list[Block]) -> int:
+    """Notes typed by hand as ordinary paragraphs ("1 text" at the foot of the page) become
+    footnotes. The proof is the marker: the paragraph starts with a number that an earlier block
+    on that page carries as a raised marker inside its text. Whatever is printed below such a note
+    on the page is notes too: a further number starts the next one, other paragraphs continue it
+    (left without a label, for `_merge_footnote_continuations`)."""
+    inline: dict[int, set[str]] = defaultdict(set)  # page -> labels marked in running text so far
+    note: Block | None = None  # the last hand-typed note
+    promoted = 0
+    for b in blocks:
+        if b.kind == "footnote":
+            continue
+        below = (note is not None and b.page_start == b.page_end == note.page_start
+                 and b.boxes[0].y0 > note.boxes[0].y0)
+        if b.kind == "paragraph" and b.boxes:
+            label, text, ann = _split_label(b.text, [replace(a) for a in b.annotations])
+            raised = bool(b.annotations) and b.annotations[0].kind == "footnote_ref" and b.annotations[0].start == 0
+            typed = raised or re.match(r"[0-9٠-٩۰-۹]{1,2}\s", b.text)
+            if typed and text and label and (label in inline[b.page_start] or (below and raised)):
+                b.kind, b.label, b.text, b.annotations = "footnote", label, text, ann
+                note = b
+                promoted += 1
+                continue
+            if below:
+                b.kind = "footnote"
+                continue
+        for a in b.annotations:
+            if a.kind == "footnote_ref" and a.start > 0:
+                inline[b.page_end].add(a.data["label"])
+    return promoted
+
+
 def _link_footnotes(blocks: list[Block]) -> None:
     """Point each in-text marker at its footnote: same label, on the marker's page or the next
-    (Word footnotes can spill over), nearest first."""
+    (Word footnotes can spill over), nearest first. Word files all notes of a page after the
+    page's first marker, so a later marker's note can come before it, on the same page."""
     by_label: dict[str, list[Block]] = defaultdict(list)
     for b in blocks:
         if b.kind == "footnote" and b.label:
@@ -431,9 +468,12 @@ def _link_footnotes(blocks: list[Block]) -> None:
             if a.kind != "footnote_ref":
                 continue
             cands = [f for f in by_label.get(a.data.get("label", ""), [])
-                     if b.page_end <= f.page_start <= b.page_end + 1 and f.ordinal > b.ordinal]
+                     if (f.ordinal > b.ordinal and b.page_end <= f.page_start <= b.page_end + 1)
+                     or (f.ordinal < b.ordinal and f.page_start == b.page_end)]
             if cands:
-                a.data["block"] = min(cands, key=lambda f: f.ordinal).ordinal
+                # same page before next page; then notes after the marker before earlier ones
+                a.data["block"] = min(cands, key=lambda f: (
+                    f.page_start != b.page_end, f.ordinal < b.ordinal, abs(f.ordinal - b.ordinal))).ordinal
 
 
 def _merge_footnote_continuations(blocks: list[Block]) -> list[Block]:

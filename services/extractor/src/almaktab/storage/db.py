@@ -6,6 +6,7 @@ from functools import lru_cache
 from importlib import resources
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -51,5 +52,7 @@ def migrate() -> list[str]:
                 conn.execute(f.read_text(encoding="utf-8"))
                 conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (f.name,))
             applied.append(f.name)
+        if password := settings().reader_password:
+            conn.execute(sql.SQL("ALTER ROLE almaktab_reader LOGIN PASSWORD {}").format(sql.Literal(password)))
         conn.execute("SELECT pg_advisory_unlock(727001)")
     return applied

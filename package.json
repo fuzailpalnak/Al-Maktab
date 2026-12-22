@@ -1,0 +1,13 @@
+{
+  "name": "al-maktab",
+  "private": true,
+  "type": "module",
+  "workspaces": ["apps/*", "packages/*"],
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "api": "npm run dev -w @almaktab/api",
+    "check": "tsc -p tsconfig.json",
+    "test": "npm test -w @almaktab/api"
+  },
+  "devDependencies": { "@types/node": "^24", "@types/pg": "^8.23.1", "typescript": "^7.1.2" }
+}

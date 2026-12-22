@@ -1,6 +1,6 @@
 [project]
 name = "almaktab"
-version = "0.6.0"
+version = "0.7.0"
 description = "Al-Maktab: deterministic PDF digitisation and storage for an Arabic/Urdu digital library"
 requires-python = ">=3.12"
 dependencies = [
@@ -37,6 +37,7 @@ target-version = "py312"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 
 [tool.ruff.lint]
 # B008: FastAPI's Query()/Depends() defaults are the framework idiom.

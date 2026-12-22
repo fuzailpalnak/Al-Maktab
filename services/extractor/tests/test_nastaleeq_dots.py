@@ -9,7 +9,7 @@ from almaktab.extract.pipeline import extract_pdf
 from almaktab.extract.symbols import decode_symbol, without_symbols
 from almaktab.extract.text import detect_lang
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 BANK = ROOT / "var" / "fontbank"
 _PUA = re.compile("[\ue000-\uf8ff]")
 

@@ -9,8 +9,8 @@ Regions of the page image that no block covers are the places extraction missed.
 Reads Postgres through `docker exec ... psql` (stdlib only; the host has no pip) and renders
 page images with poppler's pdftoppm.
 
-    python3 tools/build_verify_site.py            # -> out/verify/index.html
-    python3 tools/build_verify_site.py --dpi 60 --skip-images
+    python3 services/extractor/tools/build_verify_site.py            # -> out/verify/index.html
+    python3 services/extractor/tools/build_verify_site.py --dpi 60 --skip-images
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 DATA = ROOT / "data"
 OUT = ROOT / "out" / "verify"
 

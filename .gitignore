@@ -231,4 +231,12 @@ marimo/_lsp/
 __marimo__/
 
 # Streamlit
-.streamlit/secrets.tomldata/
+.streamlit/secrets.toml
+
+# The library's PDFs: large, and not ours to publish
+/data/
+
+# "lib/" above is for Python builds; the Node apps keep source in lib folders
+!/apps/**/lib/
+
+node_modules/

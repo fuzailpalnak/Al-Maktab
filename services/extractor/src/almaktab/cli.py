@@ -130,6 +130,37 @@ def _cmd_reextract(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_passages(_args: argparse.Namespace) -> int:
+    from .storage import repository as repo
+    from .storage.db import connect
+
+    with connect() as conn:
+        for book, n in repo.rebuild_passages(conn).items():
+            print(f"{n:5} passages  {book}")
+    return 0
+
+
+def _cmd_books(args: argparse.Namespace) -> int:
+    from .storage import repository as repo
+    from .storage.db import connect
+
+    values = {k: v for k in ("title_ur", "title_ar", "title_roman", "author")
+              if (v := getattr(args, k)) is not None}
+    if values and args.id is None:
+        print("give the book's id to change it: almaktab books <id> --title-ur ...", file=sys.stderr)
+        return 2
+    with connect() as conn:
+        if values and not repo.set_work_titles(conn, args.id, values):
+            print(f"no book {args.id}", file=sys.stderr)
+            return 1
+        for w in repo.list_works(conn):
+            if args.id in (None, w["id"]):
+                print(f"{w['id']:4}  {w['title']}  ({w['page_count']} pages)")
+                for k in ("title_ur", "title_ar", "title_roman", "author"):
+                    print(f"        {k:12} {w[k] or '-'}")
+    return 0
+
+
 def _cmd_worker(args: argparse.Namespace) -> int:
     from .worker import run
 
@@ -174,6 +205,14 @@ def main(argv: list[str] | None = None) -> int:
     rx = sub.add_parser("reextract", help="queue files whose extraction is older than this extractor")
     rx.add_argument("--all", action="store_true", help="queue every file regardless of version")
     rx.set_defaults(fn=_cmd_reextract)
+
+    sub.add_parser("passages", help="rebuild the search passages from the stored text").set_defaults(fn=_cmd_passages)
+
+    bk = sub.add_parser("books", help="list the books, or set one book's titles and author")
+    bk.add_argument("id", type=int, nargs="?")
+    for name in ("title-ur", "title-ar", "title-roman", "author"):
+        bk.add_argument(f"--{name}")
+    bk.set_defaults(fn=_cmd_books)
 
     w = sub.add_parser("worker", help="run extraction workers")
     w.add_argument("--concurrency", type=int, default=0, help="processes (0 = CPU count)")

@@ -71,6 +71,17 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # What readers open: the web app (apps/web), which passes /v1 on to library-api.
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: almaktab-web:dev
+    ports:
+      - "3000:80"
+    depends_on:
+      - library-api
+
   worker:
     <<: *app
     command: ["almaktab", "worker", "--concurrency", "0"]

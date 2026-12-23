@@ -1,8 +1,10 @@
-# Context of apps/api/Dockerfile. services/extractor builds from its own folder.
+# Context of apps/api/Dockerfile and apps/web/Dockerfile. services/extractor builds from its own folder.
 *
 !package.json
 !package-lock.json
 !apps/api
+!apps/web
 !packages
 **/node_modules
 **/test
+**/dist

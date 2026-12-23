@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"], "module": "esnext", "moduleResolution": "bundler",
+    "types": ["vite/client", "node"], "jsx": "react-jsx"
+  },
+  "include": ["src", "test", "vite.config.ts"]
+}

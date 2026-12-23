@@ -16,7 +16,7 @@ from .citations import find_quran
 from .fonts import FontRegistry
 from .glyphs import Chain, Node, page_glyphs
 from .headings import join_wrapped_titles, mark_headings, section_title, style_of
-from .layout import block_direction, build_lines, to_logical, visual_units
+from .layout import block_direction, build_lines, mirror_unmapped, to_logical, visual_units
 from .ledger import Ledger
 from .model import Annotation, Block, Document, Glyph, PageBox, Section
 from .order import misfiled_in_notes, reading_order
@@ -116,6 +116,7 @@ def _assemble(
             for g in removed:
                 acct[(page, "invisible")] += 1
                 filed.add(id(g))
+            mirror_unmapped(units)
             owners = mark_owners(units, fonts)
             for run, script in verification_runs(units, fonts):
                 if script == "rtl":

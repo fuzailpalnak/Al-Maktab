@@ -59,6 +59,9 @@ const BOOK = `
     JOIN documents d ON d.id = w.current_document_id
     JOIN source_files f ON f.id = w.source_file_id`;
 
+const BLOCK = `ordinal, section_ordinal, kind, level, label, lang, direction, page_start, page_end,
+                    text, annotations, table_pos`;
+
 export class BooksRepository {
   readonly #db: pg.Pool;
 
@@ -99,11 +102,55 @@ export class BooksRepository {
   async blocks(documentId: number, from: number, to: number): Promise<BlockRow[]> {
     const { rows } = await this.#db.query<BlockRow>({
       name: "blocks-by-page",
-      text: `SELECT ordinal, section_ordinal, kind, level, label, lang, direction, page_start, page_end,
-                    text, annotations, table_pos
+      text: `SELECT ${BLOCK}
                FROM blocks WHERE document_id = $1 AND page_start BETWEEN $2 AND $3
               ORDER BY ordinal`,
       values: [documentId, from, to],
+    });
+    return rows;
+  }
+
+  /** Sections with text of their own, not only a title or subsections; 0 is what stands before the first. */
+  async sectionsWithText(documentId: number): Promise<number[]> {
+    const { rows } = await this.#db.query<{ ordinal: number }>({
+      name: "sections-with-text", values: [documentId],
+      text: `SELECT DISTINCT b.section_ordinal AS ordinal
+               FROM blocks b
+               LEFT JOIN section_titles s ON s.document_id = b.document_id AND s.ordinal = b.section_ordinal
+              WHERE b.document_id = $1 AND b.kind NOT IN ('heading', 'footnote')
+                AND (s.title_roman IS NULL OR b.ordinal <> s.first_block + 1) -- the title in Roman letters
+              ORDER BY 1`,
+    });
+    return rows.map((r) => r.ordinal);
+  }
+
+  /**
+   * The blocks of sections from..to, in reading order. A footnote goes where its marker is, which may
+   * be in another section than the foot of the page it is printed on.
+   */
+  async sectionBlocks(documentId: number, from: number, to: number): Promise<BlockRow[]> {
+    const { rows } = await this.#db.query<BlockRow>({
+      name: "blocks-by-section", values: [documentId, from, to],
+      text: `WITH span AS (
+               SELECT min(page_start) - 1 AS first, max(page_start) + 1 AS last
+                 FROM blocks WHERE document_id = $1 AND section_ordinal BETWEEN $2 AND $3
+             ), marked AS MATERIALIZED (
+               SELECT m.note, bool_or(b.section_ordinal BETWEEN $2 AND $3) AS here
+                 FROM span, blocks b, jsonb_array_elements(b.annotations) a,
+                      LATERAL (SELECT coalesce((a -> 'data' ->> 'block')::int, ( -- see linkByLabel
+                         SELECT min(n.ordinal) FROM blocks n
+                          WHERE n.document_id = $1 AND n.page_start = b.page_start AND n.kind = 'footnote'
+                            AND n.label = translate(a -> 'data' ->> 'label', '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')
+                      )) AS note) m
+                WHERE b.document_id = $1 AND b.page_start BETWEEN span.first AND span.last AND b.kind <> 'footnote'
+                  AND a ->> 'kind' = 'footnote_ref' AND m.note IS NOT NULL
+                GROUP BY 1
+             )
+             SELECT ${BLOCK} FROM blocks
+              WHERE document_id = $1
+                AND ((section_ordinal BETWEEN $2 AND $3 AND ordinal NOT IN (SELECT note FROM marked WHERE NOT here))
+                     OR ordinal IN (SELECT note FROM marked WHERE here))
+              ORDER BY ordinal`,
     });
     return rows;
   }

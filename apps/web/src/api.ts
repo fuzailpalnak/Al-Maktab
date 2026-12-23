@@ -1,5 +1,5 @@
-import type { ApiError, Book, BookDetail, BookList, PageWindow, SearchResult } from "@almaktab/contracts";
-import { useCallback, useEffect, useState } from "react";
+import type { ApiError, Book, BookDetail, BookList, PageWindow, SearchResult, Topic } from "@almaktab/contracts";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export class RequestFailed extends Error {
   readonly status: number;
@@ -17,6 +17,8 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export const paths = {
   book: (id: number) => `/books/${id}`,
+  topic: (id: number, section: number) => `/books/${id}/topics/${section}`,
+  page: (id: number, page: number) => `/books/${id}/pages?from=${page}&limit=1`,
   search: (q: string, bookId: number | null, cursor?: string) => {
     const p = new URLSearchParams({ q, limit: "20" });
     if (bookId) p.set("bookId", String(bookId));
@@ -26,8 +28,6 @@ export const paths = {
   file: (id: number) => `/v1/books/${id}/file`,
 };
 
-export const getPages = (id: number, from: number, limit: number, signal?: AbortSignal) =>
-  get<PageWindow>(`/books/${id}/pages?from=${from}&limit=${limit}`, signal);
 export const getSearch = (q: string, bookId: number | null, cursor?: string) =>
   get<SearchResult>(paths.search(q, bookId, cursor));
 
@@ -39,8 +39,10 @@ export function useGet<T>(path: string | null): { data: T | undefined; error: Er
   const [, redraw] = useState(0);
   const [failed, setFailed] = useState<{ path: string; error: Error } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const held = useRef<{ path: string; data: unknown } | null>(null);
   useEffect(() => {
-    if (!path || cache.has(path)) return;
+    if (!path || held.current?.path === path) return;
+    if (cache.has(path)) { redraw((n) => n + 1); return; } // it came in since this was drawn
     const abort = new AbortController();
     get<T>(path, abort.signal).then((data) => {
       if (cache.size >= CACHED) cache.delete(cache.keys().next().value!);
@@ -50,12 +52,21 @@ export function useGet<T>(path: string | null): { data: T | undefined; error: Er
     return () => abort.abort();
   }, [path, attempt]);
   const retry = useCallback(() => { setFailed(null); setAttempt((n) => n + 1); }, []);
+  // what is on the screen stays, also when the cache has made room for something newer
+  if (path && cache.has(path)) {
+    const data = cache.get(path);
+    cache.delete(path); // used last, dropped last
+    cache.set(path, data);
+    held.current = { path, data };
+  }
   return {
-    data: path ? cache.get(path) as T | undefined : undefined,
+    data: held.current && held.current.path === path ? held.current.data as T : undefined,
     error: failed && failed.path === path ? failed.error : null, retry,
   };
 }
 
+export const useTopic = (id: number, section: number | null) => useGet<Topic>(section === null ? null : paths.topic(id, section));
+export const usePage = (id: number, page: number) => useGet<PageWindow>(paths.page(id, page));
 export const useBook = (id: number) => useGet<BookDetail>(paths.book(id));
 
 /** Every book. The API gives at most 200 at a time. */

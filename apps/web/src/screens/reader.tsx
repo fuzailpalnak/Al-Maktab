@@ -1,136 +1,146 @@
-import type { BookDetail, Page } from "@almaktab/contracts";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
-import { useBook } from "../api.ts";
+import type { BookDetail, TocEntry, Topic } from "@almaktab/contracts";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
+import { useBook, usePage, useTopic } from "../api.ts";
 import { Sheet } from "../components/frame.tsx";
 import { Failed, isMissing, NotFound } from "../components/messages.tsx";
-import { saveProgress } from "../lib/progress.ts";
+import { layOut, partOf, partOfPage, type Item } from "../lib/passages.ts";
+import { saveProgress, topicPath } from "../lib/progress.ts";
 import { settings } from "../lib/settings.ts";
-import { plainTitle } from "../lib/text.ts";
-import { ContentsList, Display, Languages, PageJump } from "../reader/controls.tsx";
-import { PageText } from "../reader/page-text.tsx";
+import { plainTitle, sectionAt, titles } from "../lib/text.ts";
+import { ContentsList, Display, PageJump, Switch, Translations } from "../reader/controls.tsx";
+import { BlockText, Notes, Passage, type Reading } from "../reader/part-text.tsx";
 import { PrintedPage } from "../reader/printed-page.tsx";
-import { usePages } from "../reader/use-pages.ts";
 
-export function ReaderScreen({ id, page }: { id: number; page: number }) {
-  const { data: book, error, retry } = useBook(id);
-  if (isMissing(error)) return <NotFound what="This book" />;
-  if (!book) return <Sheet name="reader" at="books">{error && <Failed what="The book" retry={retry} />}</Sheet>;
-  if (page > book.pageCount) return <NotFound what="This page" />;
-  return <Reader book={book} opened={page} />;
+const Waiting = ({ error, retry }: { error: Error | null; retry: () => void }) =>
+  <Sheet name="reader" at="books">{error && <Failed what="The text" retry={retry} />}</Sheet>;
+
+/** /books/9/5: a printed page. Leads to the topic that is read there. */
+export function PageScreen({ id, page }: { id: number; page: number }) {
+  const { state, hash } = useLocation();
+  const { data: book, error: noBook, retry: again } = useBook(id);
+  const { data, error, retry } = usePage(id, page);
+  if (isMissing(noBook)) return <NotFound what="This book" />;
+  if (isMissing(error)) return <NotFound what="This page" />;
+  if (!book || !data) return <Waiting error={noBook ?? error} retry={noBook ? again : retry} />;
+  const found = data.pages[0]!;
+  const block = found.blocks.find((b) => `#b${b.id}` === hash);
+  const section = block?.sectionId ?? found.section?.id ?? sectionAt(book.toc, page)?.id ?? 0;
+  return <Navigate replace to={`${topicPath(id, section)}${block ? hash : `#p${page}`}`} state={state} />;
 }
 
-const STAY = 4000; // a page counts as read after this long, so passing by does not lose the reader's place
+/** /books/9/topics/5/2: a topic, or a part of a long one. */
+export function ReaderScreen({ id, section, part }: { id: number; section: number; part: number }) {
+  const { data: book, error: noBook, retry: again } = useBook(id);
+  const { data: topic, error, retry } = useTopic(id, section);
+  if (isMissing(noBook)) return <NotFound what="This book" />;
+  if (isMissing(error)) return <NotFound what="This topic" />;
+  if (!book || !topic) return <Waiting error={noBook ?? error} retry={noBook ? again : retry} />;
+  return <Reader book={book} topic={topic} asked={part} />;
+}
 
-function Reader({ book, opened }: { book: BookDetail; opened: number }) {
-  const [start, setStart] = useState(opened);
-  const [now, setNow] = useState(opened);
+const STAY = 4000; // a part counts as read after this long, so passing by does not lose the reader's place
+
+function Reader({ book, topic, asked }: { book: BookDetail; topic: Topic; asked: number }) {
+  const laid = useMemo(() => layOut(topic), [topic]);
+  const { hash, state } = useLocation();
+  const [, kind, aim] = /^#([bp])(\d+)$/.exec(hash) ?? [];
+  const target = kind === "b" ? Number(aim) : null;
+  const at = target !== null ? partOf(laid, target) : kind === "p" ? partOfPage(laid, Number(aim)) : Math.min(asked, laid.parts.length) - 1;
+  const items = laid.parts[at]!;
+  const page = items[0]?.page ?? laid.title?.page ?? 1;
+
+  const s = settings.use();
+  const navigate = useNavigate();
   const [printed, setPrinted] = useState(false);
   const [panel, setPanel] = useState<"contents" | "display" | null>(null);
-  const [target] = useState(() => Number(/^#b(\d+)$/.exec(location.hash)?.[1]) || null);
-  const { pages, failed, first, last, more, before } = usePages(book.id, start, book.pageCount);
-  const s = settings.use();
+  const [lit, setLit] = useState<number | null>(null);
   const name = plainTitle(book.title, book.name);
+  const place = book.topics.indexOf(topic.id);
+  const entry = book.toc.find((e) => e.id === topic.id);
+  const reading: Reading = { bookId: book.id, topic: topic.id, harakat: s.harakat, target, lit, light: setLit };
+  const has = (lang: string) => topic.blocks.some((b) => b.lang === lang);
 
-  const { notes, linked } = useMemo(() => ({
-    notes: new Map(pages.flatMap((p) => p.footnotes.map((n) => [n.id, n] as const))),
-    linked: new Set(pages.flatMap((p) => p.blocks.flatMap((b) => b.footnoteRefs.map((r) => r.footnoteId)))) as Set<number>,
-  }), [pages]);
-  const show = useMemo(() => ({ ar: s.ar, ur: s.ur, en: s.en, harakat: s.harakat }), [s.ar, s.ur, s.en, s.harakat]);
-
-  // --- where the reader is ---
-  const list = useRef<HTMLElement>(null);
+  // the books were extracted again while this one was open: old and new ids do not mix
+  useEffect(() => { if (topic.edition !== book.edition) window.location.reload(); }, [topic, book]);
   useEffect(() => {
-    const seen = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) setNow(Number((e.target as HTMLElement).dataset.page));
-    }, { rootMargin: "-30% 0px -69% 0px" });
-    for (const el of list.current!.querySelectorAll("[data-page]")) seen.observe(el);
-    return () => seen.disconnect();
-  }, [pages]);
-  useEffect(() => {
-    // in place, not through the router: the address follows the reader without starting the screen afresh
-    const hash = now === opened ? location.hash : "";
-    history.replaceState(history.state, "", `/books/${book.id}/${now}${hash}`);
-    const read = setTimeout(() => saveProgress(book.id, now), STAY);
+    const read = setTimeout(() => saveProgress(book.id, { page, topic: topic.id, part: at + 1 }), STAY);
     return () => clearTimeout(read);
-  }, [book.id, now, opened]);
+  }, [book.id, topic.id, at, page]);
+  useTopic(book.id, at + 1 === laid.parts.length ? book.topics[place + 1] ?? null : null); // ready before it is asked for
 
-  // --- more pages before the reader gets to them ---
-  const end = useRef<HTMLDivElement>(null);
-  const moreRef = useRef(more);
-  moreRef.current = more;
-  useEffect(() => {
-    if (!pages.length || failed) return;
-    const seen = new IntersectionObserver(([e]) => { if (e!.isIntersecting) moreRef.current(); }, { rootMargin: "1500px" });
-    seen.observe(end.current!);
-    return () => seen.disconnect();
-  }, [pages, failed]);
-
-  // --- going to a page ---
-  const showPage = useCallback((page: number) => {
-    list.current?.querySelector(`[data-page="${page}"]`)?.scrollIntoView();
-  }, []);
-  const go = useCallback((page: number) => {
-    setPanel(null);
-    setNow(page);
-    if (page >= first && page <= last) requestAnimationFrame(() => showPage(page));
-    else { setStart(page); window.scrollTo(0, 0); }
-  }, [first, last, showPage]);
-  const scrolled = useRef(false);
   useLayoutEffect(() => {
-    if (scrolled.current || !pages.length) return;
-    scrolled.current = true;
-    if (target) document.getElementById(`b${target}`)?.scrollIntoView({ block: "center" });
-  }, [pages, target]);
+    if (target !== null) document.getElementById(`b${target}`)?.scrollIntoView({ block: "center" });
+  }, [target, topic]);
 
-  // --- keep the line being read when the text changes size ---
-  const toggle = (which: "contents" | "display") => () => setPanel(panel === which ? null : which);
-  const printedView = () => {
-    const page = now;
-    setPrinted(!printed);
-    requestAnimationFrame(() => requestAnimationFrame(() => showPage(page)));
-  };
+  // --- keep the passage being read in place when the text changes ---
+  const list = useRef<HTMLElement>(null);
+  const text = `${s.ur} ${s.en} ${s.harakat} ${s.size}`;
+  const drawn = useRef({ text, reading: [] as { el: Element; top: number }[] });
+  if (drawn.current.text !== text) {
+    // the page still shows the old text here
+    const seen = [...list.current?.querySelectorAll(".block, .passage") ?? []].map((el) => ({ el, box: el.getBoundingClientRect() }))
+      .filter(({ box }) => box.bottom > 80 && box.top < innerHeight).sort((a, b) => b.box.top - a.box.top || a.box.height - b.box.height);
+    const upper = seen.filter(({ box }) => box.top <= 80);
+    drawn.current = { text, reading: [...upper, ...seen.reverse()].map(({ el, box }) => ({ el, top: box.top })) };
+  }
+  useLayoutEffect(() => {
+    const kept = window.scrollY > 8 && drawn.current.reading.find(({ el }) => el.isConnected);
+    if (kept) window.scrollBy({ top: kept.el.getBoundingClientRect().top - kept.top, behavior: "instant" });
+    drawn.current.reading = [];
+  }, [text]);
+
   useEffect(() => {
     if (!panel) return;
     const close = (e: KeyboardEvent) => { if (e.key === "Escape") setPanel(null); };
     addEventListener("keydown", close);
     return () => removeEventListener("keydown", close);
   }, [panel]);
+  const toggle = (which: "contents" | "display") => () => setPanel(panel === which ? null : which);
 
-  const jump = <PageJump now={now} last={book.pageCount} go={go} />;
-  const contents = <ContentsList toc={book.toc} now={now} go={go} />;
+  const contents = <>
+    <PageJump now={page} last={book.pageCount} go={(p) => { setPanel(null); navigate(`/books/${book.id}/${p}`); }} />
+    <ContentsList toc={book.toc} here={topic.id} go={(id) => { setPanel(null); navigate(topicPath(book.id, id)); }} />
+  </>;
+  const display = <Display>{book.hasPdf && <Switch on={printed} onClick={() => setPrinted(!printed)}>Printed page</Switch>}</Display>;
+  const translations = <Translations ur={has("ur")} en={has("en")} />;
+  const label = entry ? plainTitle(entry.title) : "Opening";
+
   return (
-    <Sheet name="reader" at="books" title={`${name}, page ${now}`}>
+    <Sheet name="reader" at="books" title={`${label}, ${name}`}>
       <div className="gutter desk"><div>
         <div className="stack">
+          {(state as { search?: boolean } | null)?.search && <button className="tap red" onClick={() => navigate(-1)}>Results</button>}
           <button className="tap" aria-expanded={panel === "contents"} onClick={toggle("contents")}>Contents</button>
-          {jump}
         </div>
-        <Languages />
+        {translations}
         <div className="stack">
           <button className="tap" aria-expanded={panel === "display"} onClick={toggle("display")}>Display</button>
-          {panel === "display" && <Display />}
+          {panel === "display" && display}
         </div>
-        {book.hasPdf && <button className="switch" aria-pressed={printed} onClick={printedView}>Printed page</button>}
       </div></div>
 
-      <div className="row name"><div className="main">
-        <h1><Link className="tap" to={`/books/${book.id}`}>{name}</Link></h1>
-        {first > 1 && pages.length > 0 && <div><button className="tap mute" onClick={before}>Earlier pages, from {Math.max(1, first - 6)}</button></div>}
-      </div></div>
-
-      <main ref={list} style={{ "--k": s.size, "--size": s.size } as React.CSSProperties}>
-        {pages.map((p) => (
-          <section key={p.page} data-page={p.page} className={`page${p.page === now ? " now" : ""}`} aria-label={`Page ${p.page}`}>
-            <span className="no"><span className="desk">Page </span>{p.page}</span>
-            <PageBody page={p} book={book} printed={printed}>
-              <PageText page={p} notes={notes} linked={linked} show={show} target={target} />
-            </PageBody>
-            {p.page < book.pageCount && <Foot next={p.page + 1} go={go} />}
-          </section>
-        ))}
-        {failed && <Failed what={pages.length ? "The next pages" : "The page"} retry={more} />}
-        <div ref={end} />
+      <main ref={list} className="topic" style={{ "--k": s.size, "--size": s.size } as React.CSSProperties}>
+        <p className="of"><Link className="tap" to={`/books/${book.id}`}>{name}</Link></p>
+        {at === 0 ? (
+          <header className="opening">
+            <p className="count"><span>Topic {place + 1} of {book.topics.length}</span><span>{pages(items, page)}</span></p>
+            {chapters(book.toc, topic.id, laid.leading).map((c) => <Title key={c.id} entry={c} />)}
+            {laid.title ? <h1 lang={laid.title.lang === "en" ? "ur-Latn" : laid.title.lang === "ar" ? "ar" : "ur"} dir={laid.title.dir}><BlockText block={laid.title} harakat={s.harakat} light={setLit} /></h1>
+              : <h1>{label}</h1>}
+            {laid.roman && s.en && <p className="roman" lang="ur-Latn">{laid.roman.text}</p>}
+          </header>
+        ) : (
+          <header className="further">
+            <p className="count"><span>Part {at + 1} of {laid.parts.length}</span><span>{pages(items, page)}</span></p>
+            {entry ? <Title entry={entry} head /> : <h1>{label}</h1>}
+          </header>
+        )}
+        {at === 0 && <Notes notes={topic.blocks.filter((b) => !laid.parts.some((p) => p.some((i) => !i.lost && i.unit.blocks.includes(b)))).flatMap((b) => laid.notes.get(b.id) ?? [])} {...reading} />}
+        {printed && book.hasPdf ? printedPages(items).map((p) => <Printed key={p} book={book} page={p} />)
+          : items.map((i) => (i.lost ? <Printed key={`p${i.page}`} book={book} page={i.page} />
+            : <Passage key={i.unit.blocks[0]!.id} unit={i.unit} notes={laid.notes} shown={shownOf(s.ur, s.en)} {...reading} />))}
+        <Onward book={book} topic={topic.id} part={at + 1} parts={laid.parts.length} />
       </main>
 
       {panel === "contents" && <nav className="panel desk" aria-label="Contents"><div data-scrolls>
@@ -139,32 +149,65 @@ function Reader({ book, opened }: { book: BookDetail; opened: number }) {
       </div></nav>}
 
       <div className="bar">
-        {panel === "contents" && <section className="sheet-up" data-scrolls aria-label="Contents">{jump}{contents}</section>}
-        {panel === "display" && <section className="sheet-up" aria-label="Display"><div className="two"><Languages /><Display /></div></section>}
+        {panel === "contents" && <section className="sheet-up" data-scrolls aria-label="Contents">{contents}</section>}
+        {panel === "display" && <section className="sheet-up" aria-label="Display">{display}</section>}
         <nav aria-label="Reader">
           <button aria-expanded={panel === "contents"} onClick={toggle("contents")}>Contents</button>
+          {translations}
           <button aria-expanded={panel === "display"} onClick={toggle("display")}>Display</button>
-          {book.hasPdf && <button aria-pressed={printed} onClick={printedView}>{printed ? "Text" : "Printed page"}</button>}
         </nav>
       </div>
     </Sheet>
   );
 }
 
-function PageBody({ page, book, printed, children }: { page: Page; book: BookDetail; printed: boolean; children: React.ReactNode }) {
-  if (book.hasPdf && (printed || page.textLost)) return <div className="block"><PrintedPage bookId={book.id} page={page.page} /></div>;
-  if (page.textLost) return <div className="block"><p className="mute">The text of this page could not be read.</p></div>;
-  if (page.blocks.length === 0 && page.footnotes.length === 0) return <div className="block"><p className="mute">This page is blank.</p></div>;
-  return children;
+const SHOWN = [{ ur: false, en: false }, { ur: true, en: false }, { ur: false, en: true }, { ur: true, en: true }];
+/** The same object for the same choice, so that passages are not drawn again for nothing. */
+const shownOf = (ur: boolean, en: boolean) => SHOWN[(ur ? 1 : 0) + (en ? 2 : 0)]!;
+
+function printedPages(items: Item[]): number[] {
+  const all = items.flatMap((i) => (i.lost ? [i.page] : i.unit.blocks.flatMap((b) => Array.from({ length: b.pageEnd - b.page + 1 }, (_, n) => b.page + n))));
+  return [...new Set(all)].sort((a, b) => a - b);
+}
+function pages(items: Item[], first: number): string {
+  const last = printedPages(items).at(-1) ?? first;
+  return last > first ? `Pages ${first}–${last}` : `Page ${first}`;
 }
 
-/** Where one page ends: a quiet link to the next. */
-function Foot({ next, go }: { next: number; go: (page: number) => void }) {
+/** The chapters a topic stands in, and those that are only a title and begin with it. */
+function chapters(toc: TocEntry[], topic: number, leading: number[]): TocEntry[] {
+  const ids = new Set(leading);
+  for (let e = toc.find((t) => t.id === topic); e?.parentId;) {
+    ids.add(e.parentId);
+    const up: number = e.parentId;
+    e = toc.find((t) => t.id === up);
+  }
+  return toc.filter((t) => ids.has(t.id));
+}
+
+function Title({ entry, head = false }: { entry: TocEntry; head?: boolean }) {
+  const { script, roman } = titles(entry.title);
+  const Tag = head ? "h1" : "p";
+  return script ? <Tag className="chapter" lang={script.lang} dir="rtl">{script.text}</Tag> : <Tag className="chapter" lang="ur-Latn">{roman}</Tag>;
+}
+
+function Printed({ book, page }: { book: BookDetail; page: number }) {
+  return <div className="passage"><div className="block">{book.hasPdf ? <PrintedPage bookId={book.id} page={page} /> : <p className="mute">The text of page {page} could not be read.</p>}</div></div>;
+}
+
+/** The end of a part: on to the rest of the topic, or to the next one. */
+function Onward({ book, topic, part, parts }: { book: BookDetail; topic: number; part: number; parts: number }) {
+  const at = book.topics.indexOf(topic);
+  const name = (id: number | undefined) => book.toc.find((e) => e.id === id);
+  const next = book.topics[at + 1], before = book.topics[at - 1];
+  const nextEntry = name(next);
   return (
-    <div className="block foot"><div>
-      <a href={`${next}`} aria-label={`Read on, page ${next}`} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(next); }}>
-        Page {next}
-      </a>
-    </div></div>
+    <nav className="onward" aria-label="Topics">
+      {part < parts ? <Link className="next" to={topicPath(book.id, topic, part + 1)}><span className="red">Continue this topic</span><span>Part {part + 1} of {parts}</span></Link>
+        : next !== undefined && nextEntry ? <Link className="next" to={topicPath(book.id, next)}><span className="red">Next topic</span><Title entry={nextEntry} /></Link>
+          : <p className="next mute">The end of the book</p>}
+      {part > 1 ? <Link className="tap mute" to={topicPath(book.id, topic, part - 1)}>Back to part {part - 1}</Link>
+        : before !== undefined && <Link className="tap mute" to={topicPath(book.id, before)}>Previous topic</Link>}
+    </nav>
   );
 }

@@ -66,7 +66,9 @@ export class SearchRepository {
           SELECT m.exact, m.score, p.*, own.label,
                  (SELECT to_jsonb(t) FROM (
                     SELECT ordinal, title_ur, title_ar, title_roman FROM section_titles
-                     WHERE document_id = p.document_id AND ordinal = p.section_ordinal) t) AS section,
+                     WHERE document_id = p.document_id AND ordinal = coalesce( -- a footnote is read where its marker is
+                           (SELECT section_ordinal FROM passages WHERE work_id = p.work_id AND ordinal = p.anchor_ordinal),
+                           p.section_ordinal)) t) AS section,
                  (SELECT coalesce(jsonb_agg(to_jsonb(f) ORDER BY f.ordinal), '[]') FROM (
                     SELECT b.ordinal, b.label, b.page_start AS page, b.text,
                            (SELECT n.refs FROM passages n WHERE n.work_id = p.work_id AND n.kind = 'footnote'

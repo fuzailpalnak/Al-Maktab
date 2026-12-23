@@ -1,8 +1,20 @@
 import { createStore } from "./store.ts";
 
-/** The page each book was left at, by book id, and the book read last. */
-export const progress = createStore<{ pages: Record<string, number>; last: number | null }>(
-  "almaktab.progress", { pages: {}, last: null },
-);
-export const saveProgress = (bookId: number, page: number) =>
-  progress.set({ pages: { ...progress.get().pages, [bookId]: page }, last: bookId });
+/** `page` is the printed page the part begins on. Places kept before books were read by topic have only that. */
+export interface Place { page: number; topic?: number; part?: number }
+
+interface Progress { places: Record<string, Place>; pages: Record<string, number>; last: number | null }
+/** Where each book was left, by book id, and the book read last. */
+export const progress = createStore<Progress>("almaktab.progress", { places: {}, pages: {}, last: null });
+
+export const saveProgress = (bookId: number, place: Place) =>
+  progress.set({ places: { ...progress.get().places, [bookId]: place }, last: bookId });
+
+export function placeIn({ places, pages }: Progress, bookId: number | null): Place | undefined {
+  if (bookId === null) return undefined;
+  return places[bookId] ?? (pages[bookId] ? { page: pages[bookId] } : undefined);
+}
+
+export const topicPath = (bookId: number, topic: number, part = 1) => `/books/${bookId}/topics/${topic}${part > 1 ? `/${part}` : ""}`;
+export const placePath = (bookId: number, place: Place) =>
+  (place.topic === undefined ? `/books/${bookId}/${place.page}` : topicPath(bookId, place.topic, place.part));

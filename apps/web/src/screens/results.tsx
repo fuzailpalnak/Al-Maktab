@@ -5,6 +5,7 @@ import { getSearch, paths, useGet } from "../api.ts";
 import { Sheet } from "../components/frame.tsx";
 import { Failed, Message } from "../components/messages.tsx";
 import { SearchField } from "../components/search-field.tsx";
+import { topicPath } from "../lib/progress.ts";
 import { count, excerpt, plainTitle, splitReferences } from "../lib/text.ts";
 
 export function ResultsScreen() {
@@ -99,7 +100,7 @@ function Hit({ hit }: { hit: SearchHit }) {
         {(cut.cutBefore || cut.cutAfter) && <div dir="rtl"><button className="tap under mute" lang="en" onClick={() => setWhole(true)}>Whole passage</button></div>}
       </div>
       <div className="margin">
-        <Link to={`/books/${hit.book.id}/${page}#b${hit.blockIds[0]}`}>
+        <Link to={`${topicPath(hit.book.id, hit.section?.id ?? 0)}#b${hit.blockIds[0]}`} state={{ search: true }}>
           <b>{plainTitle(hit.book.title, hit.book.name)}</b>
           <span>Page {page}{hit.kind === "footnote" && `, footnote${hit.label ? ` ${hit.label}` : ""}`}</span>
         </Link>

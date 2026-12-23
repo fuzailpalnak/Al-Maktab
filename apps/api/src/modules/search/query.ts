@@ -60,19 +60,26 @@ function toTsquery(terms: Term[], pick: (forms: string[]) => string[]): string {
 
 export interface Span { start: number; end: number }
 
-/** Where the terms stand in a passage. Its references are not searched, so nothing in them is marked. */
+/**
+ * Where the terms stand in a passage. Where all of them stand together as typed, only that is marked:
+ * whoever searches عن أسامة رضي الله عنه is not looking for every other الله.
+ * References are not searched, so nothing in them is marked.
+ */
 export function findHighlights(text: string, terms: Term[], references: Span[]): Span[] {
   const words = foldedWords(text).filter((w) => !references.some((r) => w.start >= r.start && w.end <= r.end));
-  const spans: Span[] = [];
-  for (const { words: wanted, negated } of terms) {
-    if (negated) continue;
+  const find = (wanted: string[][]): Span[] => {
     const forms = wanted.map((f) => new Set(f));
+    const found: Span[] = [];
     for (let i = 0; i + forms.length <= words.length; i++) {
       if (forms.every((f, k) => f.has(words[i + k]!.text))) {
-        spans.push({ start: words[i]!.start, end: words[i + forms.length - 1]!.end });
+        found.push({ start: words[i]!.start, end: words[i + forms.length - 1]!.end });
       }
     }
-  }
+    return found;
+  };
+  const wanted = terms.filter((t) => !t.negated).map((t) => t.words);
+  const together = wanted.length > 1 ? find(wanted.flat()) : [];
+  const spans = together.length ? together : wanted.flatMap(find);
   spans.sort((a, b) => a.start - b.start || b.end - a.end);
   const merged: Span[] = [];
   for (const s of spans) {

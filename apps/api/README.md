@@ -7,6 +7,7 @@ Interactive documentation is at `/docs`, its OpenAPI file at `/docs/json`.
 |---|---|
 | `GET /v1/books?after=&limit=` | The books |
 | `GET /v1/books/:id` | One book with its table of contents |
+| `GET /v1/books/:id/topics/:section` | One topic with its footnotes; a book's `topics` lists them |
 | `GET /v1/books/:id/pages?from=1&limit=10` | Up to 50 pages of text; follow `nextFrom` |
 | `GET /v1/books/:id/stream` | The whole book as NDJSON, one page per line |
 | `GET /v1/books/:id/file` | The PDF, with byte ranges |

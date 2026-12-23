@@ -5,7 +5,7 @@ import { Wordmark } from "./components/frame.tsx";
 import { BookScreen } from "./screens/book.tsx";
 import { BooksScreen } from "./screens/books.tsx";
 import { HomeScreen } from "./screens/home.tsx";
-import { ReaderScreen } from "./screens/reader.tsx";
+import { PageScreen, ReaderScreen } from "./screens/reader.tsx";
 import { ResultsScreen } from "./screens/results.tsx";
 
 export function App() {
@@ -21,7 +21,8 @@ export function App() {
         <Route path="/search" element={<ResultsScreen />} />
         <Route path="/books" element={<BooksScreen />} />
         <Route path="/books/:id" element={<WithBook of={(id) => <BookScreen id={id} />} />} />
-        <Route path="/books/:id/:page" element={<Reader />} />
+        <Route path="/books/:id/topics/:topic/:part?" element={<Reader />} />
+        <Route path="/books/:id/:page" element={<Printed />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </>
@@ -36,10 +37,15 @@ function WithBook({ of }: { of: (id: number) => React.ReactNode }) {
 }
 
 function Reader() {
-  const { key } = useLocation();
+  const { topic, part } = useParams();
+  const section = topic === "0" ? 0 : whole(topic); // 0: what stands before the first topic
+  const number = part === undefined ? 1 : whole(part);
+  return section !== null && number ? <WithBook of={(id) => <ReaderScreen key={`${id}/${section}`} id={id} section={section} part={number} />} /> : <NotFound />;
+}
+
+function Printed() {
   const page = whole(useParams().page);
-  // the reader moves through pages by itself; only a followed link starts it afresh
-  return page ? <WithBook of={(id) => <ReaderScreen key={`${id}/${page}/${key}`} id={id} page={page} />} /> : <NotFound />;
+  return page ? <WithBook of={(id) => <PageScreen id={id} page={page} />} /> : <NotFound />;
 }
 
 /** Only in the installed app, where the system would otherwise show an empty window while the fonts load. */

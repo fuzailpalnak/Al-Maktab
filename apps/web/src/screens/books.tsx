@@ -2,12 +2,12 @@ import { Link } from "react-router";
 import { useBooks } from "../api.ts";
 import { Sheet } from "../components/frame.tsx";
 import { Failed } from "../components/messages.tsx";
-import { progress } from "../lib/progress.ts";
+import { placeIn, progress } from "../lib/progress.ts";
 import { count, titles } from "../lib/text.ts";
 
 export function BooksScreen() {
   const { data, error, retry } = useBooks();
-  const { last, pages } = progress.use();
+  const read = progress.use(), last = read.last;
   // the book being read comes first
   const books = data && [...data].sort((a, b) => Number(b.id === last) - Number(a.id === last));
   const authors = new Set(data?.map((b) => b.author));
@@ -22,7 +22,7 @@ export function BooksScreen() {
         {error && <Failed what="The books" retry={retry} />}
         <ul>{books?.map((b) => {
           const { script, roman } = titles(b.title, b.name);
-          const page = b.id === last ? pages[b.id] : undefined;
+          const page = b.id === last ? placeIn(read, b.id)?.page : undefined;
           return (
             <li key={b.id}>
               <Link className={`row entry${page ? " here" : ""}`} to={`/books/${b.id}`}>

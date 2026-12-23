@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { ApiError, BookDetail, BookList, PageWindow } from "@almaktab/contracts";
+import { ApiError, BookDetail, BookList, PageWindow, Topic } from "@almaktab/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import Type from "typebox";
@@ -8,7 +8,7 @@ import type { BookRow } from "./repository.ts";
 import type { BooksService } from "./service.ts";
 
 /** Raise when the page JSON changes shape, so caches do not serve the old one. */
-const PAGE_FORMAT = 1;
+const PAGE_FORMAT = 2;
 
 export const BookParams = Type.Object({ id: Type.Integer({ minimum: 1, maximum: 2 ** 31 - 1 }) });
 
@@ -71,6 +71,20 @@ export const bookRoutes: FastifyPluginAsyncTypebox<{ books: BooksService }> = as
     if (from > book.page_count) throw new NotFound(`Book ${book.id} has ${book.page_count} pages`);
     if (notModified(request, untyped(reply), book, `${from}-${limit}`)) return untyped(reply).code(304).send();
     return books.window(book, from, limit);
+  });
+
+  app.get("/books/:id/topics/:section", {
+    schema: {
+      tags: ["books"], summary: "One topic: a section's text with its footnotes",
+      description: "A section that is only a title is served with the topic it introduces.",
+      params: Type.Object({ ...BookParams.properties, section: Type.Integer({ minimum: 0, maximum: 2 ** 31 - 1 }) }),
+      response: { 200: Topic, 404: ApiError },
+    },
+  }, async (request, reply) => {
+    const { id, section } = request.params;
+    const book = await findBook(books, id);
+    if (notModified(request, untyped(reply), book, `topic-${section}`)) return untyped(reply).code(304).send();
+    return books.topic(book, section);
   });
 
   app.get("/books/:id/stream", {

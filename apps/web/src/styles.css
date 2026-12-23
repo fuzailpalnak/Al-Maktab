@@ -134,8 +134,7 @@ input::placeholder { color: var(--mute); opacity: 1 }
 .toc .here [dir="rtl"] { color: var(--red) }
 
 /* --- reading --- */
-.reader { --col: 640px }
-.reader .main > *, .page .block > * { max-width: var(--col) }
+.reader { --col: 700px; --m: clamp(300px, 29vw, 420px) }
 .gutter { position: absolute; left: 0; top: 0; bottom: 0; width: 190px; padding: 108px 0 40px var(--edge) }
 .gutter > div { position: sticky; top: 40px; display: flex; flex-direction: column; align-items: flex-start; gap: 24px }
 .stack { display: flex; flex-direction: column; align-items: flex-start }
@@ -143,14 +142,12 @@ input::placeholder { color: var(--mute); opacity: 1 }
 .switch::before { content: ""; width: 2px; height: 18px }
 .switch[aria-pressed="true"] { color: var(--ink) }
 .switch[aria-pressed="true"]::before { background: var(--ink) }
+.switch:disabled { opacity: .45; cursor: default; color: var(--mute) }
 .sizes { display: flex; gap: 4px }
 .sizes button { width: 44px; height: 44px; text-align: center; font-size: 18px }
 .sizes button + button { font-size: 30px }
 .jump { display: flex; align-items: center; gap: 8px; color: var(--mute); white-space: nowrap }
 .jump input { width: 44px; height: 44px; text-align: center; color: var(--red); border-bottom: 1px solid var(--ink) }
-.reader .name { padding: 40px 0 56px }
-.reader .name .main { padding-left: 220px }
-.reader .name h1 { font-size: 19px; color: var(--mute) }
 .panel { position: absolute; z-index: 2; right: 0; top: 0; bottom: 0; width: calc(var(--m) - 1px); background: var(--bg) }
 .panel > div { position: sticky; top: 0; max-height: 100vh; overflow: auto; padding: 24px 24px 40px; scrollbar-width: thin }
 .lines button { display: flex; align-items: center; gap: 16px; min-height: 44px; width: 100% }
@@ -158,42 +155,63 @@ input::placeholder { color: var(--mute); opacity: 1 }
 .lines [dir="rtl"] { margin-left: auto; text-align: right; font-size: 17px; line-height: 2.15 }
 .lines [aria-current] { color: var(--red) }
 
-.page { position: relative; display: flow-root; margin-right: var(--m); padding: 0 var(--g) 40px 220px; scroll-margin-top: 24px }
-.page + .page { padding-top: 64px }
-.page > .no { position: absolute; left: calc(100% + 24px); white-space: nowrap; color: var(--mute) }
-.page.now > .no { color: var(--red) }
-.block { position: relative }
-.block > * { margin-left: auto }
-.block.space { margin-top: 32px }
-.block.target::after { content: ""; position: absolute; right: calc(-1 * var(--g) - 3px); width: 6px; inset-block: 8px; background: var(--red) }
+/* One topic to a page. A rule from the text to the line opens it: where the two meet, something new begins. */
+.topic { display: flow-root; margin-right: var(--m); padding: 40px var(--g) 0 220px }
+.topic > *, .topic .t, .topic .label, .everywhere { max-width: var(--col); margin-left: auto }
+.topic .of { color: var(--mute) }
+.count { display: flex; justify-content: space-between; gap: 24px; color: var(--mute) }
+.count span:first-child { color: var(--red) }
+.opening { position: relative; padding: 40px 0 28px; margin-bottom: 48px; text-align: right }
+.opening::after { content: ""; position: absolute; left: 0; right: calc(-1 * var(--g)); bottom: 0; height: 2px; background: var(--ink) }
+.opening h1 { font-size: calc(44px * var(--k)); line-height: 2.1; text-wrap: balance }
+.opening h1[lang="ar"] { line-height: 1.6 }
+.opening h1[lang="ur-Latn"], .opening h1:not([lang]) { line-height: 1.35; padding-top: 12px }
+.opening .chapter { padding-top: 12px; color: var(--mute); font-size: 21px; line-height: 2.1 }
+.opening .roman { font-size: calc(24px * var(--k)); line-height: 1.4; color: var(--mute) }
+.further { padding: 40px 0; text-align: right }
+.further h1 { font-size: 24px; line-height: 2.1; color: var(--mute) }
+
+/* Arabic: large, in ink. A translation: under it, smaller, named, and ruled on the side it is read from. */
+.passage + .passage { margin-top: 56px }
+.block + .block { margin-top: 12px }
 .t { overflow-wrap: break-word }
-.t.ar { font-size: calc(33px * var(--k)); line-height: 1.95 }
-.t.ur { font-size: calc(22px * var(--k)); line-height: 2.35 }
-.t.en { font-size: calc(22px * var(--k)); line-height: 1.6 }
+.t.ar { font-size: calc(34px * var(--k)); line-height: 1.95 }
+.t.ur { font-size: calc(23px * var(--k)); line-height: 2.35; text-wrap: pretty }
+.t.en { font-size: calc(23px * var(--k)); line-height: 1.6; text-wrap: pretty }
 .t.und { text-align: center; color: var(--mute) }
-.t.ar.quiet { font-size: calc(23px * var(--k)) }
-.t.ur.quiet { font-size: calc(17px * var(--k)) }
-.t.en.quiet { font-size: calc(19px * var(--k)) }
-.t.quiet, .t .ref { color: var(--mute) }
-.t .ref { font-size: .72em }
-.t .ref.short { white-space: nowrap }
-.t.quiet .ref { font-size: 1em }
-.t.head { font-size: calc(40px * var(--k)); line-height: 2.1; text-wrap: balance }
-.t.head[lang="ar"] { line-height: 1.6 }
-.t.head.en { font-size: calc(30px * var(--k)); line-height: 1.35 }
-.t.head.small { font-size: calc(30px * var(--k)) }
-.t.under-head { font-size: calc(24px * var(--k)); line-height: 1.35; color: var(--mute) }
+.t.ar.quiet { font-size: calc(24px * var(--k)); color: var(--mute) }
+.translation { margin-top: 28px }
+.translation .label { display: block; color: var(--mute); font-size: 16px; line-height: 1.6 }
+.translation.ur .label { text-align: right }
+.translation .t { color: var(--mute) }
+.translation .t.ur { font-size: calc(20px * var(--k)); padding-right: 20px; border-right: 1px solid var(--mute) }
+.translation .t.en { font-size: calc(21px * var(--k)); padding-left: 20px; border-left: 1px solid var(--mute) }
+.translation .block + .block { margin-top: 0 }
+.t.target { position: relative }
+.t.target::after { content: ""; position: absolute; right: calc(-1 * var(--g) - 3px); width: 6px; inset-block: 8px; background: var(--red) }
+.ref { color: var(--mute); font-size: .72em; overflow-wrap: anywhere }
+/* any word of the Arabic can be looked up in all books */
+.w { cursor: pointer; -webkit-tap-highlight-color: transparent }
+@media (hover: hover) { .w:hover { text-decoration: underline 2px var(--red); text-underline-offset: .42em } }
+.w.on { color: var(--red) }
+.everywhere { display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; min-height: 44px }
 .marker { min-width: 32px; height: 44px; margin: -12px 0; text-align: center; vertical-align: super; font: .72em/1 Amiri, serif; color: var(--red) }
 .marker.lost { color: var(--mute) }
-/* Beside the line it explains. Floats settle notes that would collide: the next one moves down. */
-.note { float: right; clear: right; width: calc(var(--m) - 56px); margin: 10px calc(32px - var(--g) - var(--m)) 16px 0; font-size: calc(20px * var(--k)) }
-.note > div { display: flex; gap: 10px; line-height: 1.75 }
-.note .label { color: var(--red) }
-.note p { min-width: 0; overflow-wrap: break-word }
-.note .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden }
-.note button { min-height: 44px; font-size: 19px }
-.foot { padding-top: 40px }
-.foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--mute) }
+
+/* Footnotes: in the margin, beside what they explain. Floats settle what would collide: the next one moves down. */
+.notes { float: right; clear: right; width: calc(var(--m) - 56px); margin: 12px calc(32px - var(--g) - var(--m)) 24px 0 }
+.note { position: relative; font-size: calc(20px * var(--k)); line-height: 1.8 }
+.note + .note { margin-top: 20px }
+.note [lang="ur"] { font-size: .82em; line-height: 2.2 }
+.note p { overflow-wrap: break-word }
+.note .label { color: var(--red); margin-inline-end: 10px }
+.note .ref { font-size: .88em }
+.note.target::after { content: ""; position: absolute; left: -27px; width: 6px; inset-block: 4px; background: var(--red) }
+
+.onward { display: flex; flex-direction: column; align-items: flex-end; margin-top: 96px; padding: 24px 0 40px; border-top: 1px solid var(--hair); text-align: right }
+.onward .next { display: flex; flex-direction: column; min-height: 44px; width: 100% }
+.onward .chapter { font-size: 27px; line-height: 2.1 }
+.onward .tap { margin-top: 16px }
 .printed { position: relative; background: #fff; color: #161616; border: 1px solid var(--hair) }
 .printed canvas { display: block; width: 100%; height: auto }
 .printed p { position: absolute; inset: 24px }
@@ -201,7 +219,7 @@ input::placeholder { color: var(--mute); opacity: 1 }
 
 @media (max-width: 1120px) and (min-width: 901px) {
   :root { --m: 260px; --edge: 24px }
-  .gutter { width: 160px } .page, .reader .name .main { padding-left: 176px }
+  .gutter { width: 150px } .topic { padding-left: 160px }
 }
 @media (max-width: 900px) {
   :root { --m: 52px; --g: 18px; --edge: 20px }
@@ -243,22 +261,25 @@ input::placeholder { color: var(--mute); opacity: 1 }
   .toc .sections [dir="rtl"] { font-size: 18px }
 
   .reader { padding-bottom: 104px }
-  .reader .name { padding: 8px 0 }
-  .reader .name .main { text-align: right; padding-left: var(--edge) }
-  .page { --k: calc(var(--size, 1) * .84); padding: 0 var(--g) 24px var(--edge) }
-  .page + .page { padding-top: 40px }
-  .page > .no { left: calc(100% + 12px); padding-top: 14px }
+  .reader { --m: 20px }
+  .topic { --k: calc(var(--size, 1) * .84); padding: 8px var(--g) 0 var(--edge) }
+  .topic > *, .topic .t, .topic .label { max-width: none }
+  .opening { padding: 16px 0 20px; margin-bottom: 32px }
+  .opening .chapter { font-size: 18px }
+  .further { padding: 16px 0 24px }
+  .passage + .passage { margin-top: 48px }
   .block { display: flex; flex-direction: column }
-  .block > * { max-width: none; width: 100% }
-  .note { display: none; order: 1; float: none; width: auto; margin: 8px 0 16px; padding-right: 14px; border-right: 2px solid var(--red); font-size: calc(24px * var(--k)) }
-  .note.open { display: block }
-  .note .cut { display: block }
-  .note button { display: none }
+  .notes { order: 1; float: none; width: auto; margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--hair) }
+  .topic > .notes { padding: 0; margin-bottom: 32px; border: 0 }
+  .note { font-size: calc(23px * var(--k)) }
+  .note.target::after { left: auto; right: calc(-1 * var(--g) - 3px) }
+  .onward { margin-top: 64px }
   .bar { position: fixed; z-index: 3; inset: auto 0 0; display: block; background: var(--bg); border-top: 1px solid var(--hair); padding-bottom: env(safe-area-inset-bottom) }
   .bar > nav { display: flex }
-  .bar > nav button { flex: 1; height: 64px; text-align: center }
+  .bar > nav > *, .bar .stack button { flex: 1; height: 64px; text-align: center }
+  .bar .stack { flex: 2; flex-direction: row }
+  .bar .switch { justify-content: center; gap: 8px }
   .sheet-up { display: block; max-height: 60vh; overflow: auto; padding: 16px 20px; border-top: 2px solid var(--ink) }
-  .sheet-up .two { display: flex; justify-content: space-between }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important } }
-@media print { .gutter, .bar, .top nav, .foot { display: none } }
+@media print { .gutter, .bar, .top nav { display: none } }

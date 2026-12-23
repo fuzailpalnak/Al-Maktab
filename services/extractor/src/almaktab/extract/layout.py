@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from statistics import median
 
 from .model import Glyph
-from .text import LTR, NEUTRAL, NUM, NUMBER_JOINERS, RTL, all_marks, is_mark, text_class
+from .text import LTR, NEUTRAL, NUM, NUMBER_JOINERS, RTL, all_marks, is_mark, mirror, text_class
 
 
 @dataclass(slots=True)
@@ -250,13 +250,35 @@ def _invisible_space(gl: list[Glyph], i: int) -> bool:
     return False
 
 
+def mirror_unmapped(units: list[Unit]) -> None:
+    """Brackets the PDF maps to a blank are read from the font, which knows only the shape: in
+    right-to-left text the shape « is the character ». Word's own mappings are already logical,
+    so only these need turning, and only between right-to-left letters."""
+    for i, u in enumerate(units):
+        if u.glyph is None or u.glyph.hint.strip() or mirror(u.text) == u.text:
+            continue
+        sides = (reversed(units[:i]), units[i + 1:])
+        near = {next((v.cls for v in side if v.cls in (RTL, LTR)), RTL) for side in sides}
+        if near == {RTL} and any(v.cls == RTL for v in units):
+            u.text = mirror(u.text)
+
+
+def _quran_run_start(units: list[Unit], i: int) -> bool:
+    """Whether a closing ﴾ at i is the left end of a verse: the next unit but spaces is Arabic."""
+    if units[i].text != "\ufd3e":
+        return False
+    return next((u.cls == RTL for u in units[i + 1:] if not u.is_space), False)
+
+
 def to_logical(units: list[Unit], rtl: bool) -> list[Unit]:
     """Inverse bidi for one line: visual left-to-right units -> logical order."""
     if not rtl:
         out: list[Unit] = []
         i = 0
         while i < len(units):
-            if units[i].cls != RTL:
+            # Unlike ( ) and « », the Quran brackets have no mirrored form: around a verse in a
+            # left-to-right paragraph they belong to the verse, ﴾ at its left end and ﴿ at its right.
+            if units[i].cls != RTL and not _quran_run_start(units, i):
                 out.append(units[i])
                 i += 1
                 continue
@@ -265,6 +287,11 @@ def to_logical(units: list[Unit], rtl: bool) -> list[Unit]:
                 if units[j].cls == RTL:
                     last = j
                 j += 1
+            k = last + 1
+            while k < len(units) and units[k].is_space:
+                k += 1
+            if k < len(units) and units[k].text == "\ufd3f":
+                last = k
             out.extend(to_logical(units[i : last + 1], rtl=True))
             i = last + 1
         return out

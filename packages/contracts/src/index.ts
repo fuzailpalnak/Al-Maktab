@@ -45,6 +45,10 @@ export type BookList = Static<typeof BookList>;
 export const BookDetail = Type.Object({
   ...bookFields,
   toc: Type.Array(TocEntry, { description: "In reading order; nest by parentId" }),
+  topics: Type.Array(Type.Integer(), {
+    description: "What /topics can serve, in reading order: ids of sections with text of their own, and 0 for what "
+      + "stands before the first section. A section missing here is only a title and is read with the next topic.",
+  }),
 });
 export type BookDetail = Static<typeof BookDetail>;
 
@@ -65,6 +69,7 @@ const textFields = {
   lang: Type.String({ description: "ar, ur, en (Latin script, including Roman Urdu), mixed or und" }),
   dir: Type.Union([Type.Literal("rtl"), Type.Literal("ltr")]),
   text: Type.String(),
+  page: Type.Integer({ description: "The page it begins on" }),
   pageEnd: Type.Integer({ description: "Greater than the page's number when the text runs on to the next page" }),
   footnoteRefs: Type.Array(FootnoteRef),
   quranSpans: Type.Array(Type.Object(span), { description: "Quoted ayat" }),
@@ -98,6 +103,16 @@ export const PageWindow = Type.Object({
   pages: Type.Array(Page),
 });
 export type PageWindow = Static<typeof PageWindow>;
+
+export const Topic = Type.Object({
+  bookId: Type.Integer(),
+  edition: Type.Integer(),
+  id: Type.Integer({ description: "One of the book's `topics`" }),
+  blocks: Type.Array(Block, { description: "In reading order: titles of sections without text, the topic's own title, its text" }),
+  footnotes: Type.Array(Footnote, { description: "Those the blocks refer to, and those whose marker could not be read" }),
+  lostPages: Type.Array(Type.Integer(), { description: "Pages inside the topic whose text could not be read: show the PDF page instead" }),
+});
+export type Topic = Static<typeof Topic>;
 
 export const ApiError = Type.Object({ statusCode: Type.Integer(), error: Type.String(), message: Type.String() });
 export type ApiError = Static<typeof ApiError>;

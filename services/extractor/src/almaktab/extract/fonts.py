@@ -17,7 +17,7 @@ import pymupdf
 import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-from .text import to_search
+from .text import mirror, to_search
 
 log = logging.getLogger(__name__)
 _NAME_NORM = re.compile(r"[^a-z0-9]")
@@ -257,6 +257,11 @@ class FontRegistry:
             # A GSUB ligature made only of mark glyphs (shadda+fathatan) is no shared letter shape
             # either; any other unnamed glyph's mark reading is too weak to overrule ToUnicode.
             return named if from_name or self._marks_ligature(font_name, gid) else text
+        if _is_punctuation(named) and _is_arabic(text):
+            # Word has mapped ! " « { to a letter or a mark (سُنَّةٌ! became سُنَّةٌل). Such a glyph was
+            # typed in right-to-left text, where the shape { is the character }: mirror it, as
+            # Word's correct mappings do.
+            return mirror(named)
         if not letters or not all("\u0600" <= c <= "\u06ff" for c in letters):
             return text
         if letters == "\u0640":
@@ -271,7 +276,7 @@ class FontRegistry:
             # maps a ligature to one occurrence's text, marks included; drawn marks are separate
             # glyphs.
             # (nor is a space: Word appends the next one to a ligature's text)
-            return _own_marks(_letters(text).replace(" ", ""), named)
+            return _own_marks(_as_drawn(_letters(text).replace(" ", ""), letters), named)
         # 2. clusters. The font names letters here, so a reading that covers no letter (ToUnicode
         #    calling the glyph a mark: د as fatha) cannot be what it draws.
         status, covered = self.coverage(font_name, current, gid)
@@ -730,6 +735,39 @@ _SIGNS = {"\ufdfa", "\ufdfb", "\ufdfd"}  # ﷺ ﷻ ﷽
 
 def _letters(text: str) -> str:
     return "".join(c for c in text if not _is_mark(c))
+
+
+_HEH, _TEH_MARBUTA = frozenset("هہھۀۂ"), frozenset("ةۃ")
+_WITH_HAMZA = frozenset("أإآؤئ")
+
+
+def _as_drawn(letters: str, font_letters: str) -> str:
+    """Letters that search folds together but that are never one glyph. The PDF's letter gives way
+    to the font's where the page shows the difference:
+
+      * the two dots of ة: medial heh (uniFEEC) mapped to ة gave جةم for جهم;
+      * a hamza or madda the glyph itself draws: uni0625 mapped to ا gave الى for إلى. (Not the
+        reverse: a hamza the font does not name may be drawn by a glyph of its own.)
+
+    Any other spelling (ہ for ه, ی for ي) stays the author's."""
+    if len(letters) != len(font_letters):
+        return letters
+    return "".join(
+        f if (c in _HEH and f in _TEH_MARBUTA) or (c in _TEH_MARBUTA and f in _HEH) or f in _WITH_HAMZA
+        else c
+        for c, f in zip(letters, font_letters, strict=True))
+
+
+def _is_punctuation(text: str) -> bool:
+    # Not symbols: Quran fonts name a mark glyph after the dotted circle (U+25CC) it is shown on.
+    return bool(text) and all(unicodedata.category(c)[0] == "P" for c in text)
+
+
+def _is_arabic(text: str) -> bool:
+    """Only Arabic letters and marks (and spaces between them)."""
+    text = text.replace(" ", "")
+    return bool(text) and all(
+        "\u0600" <= c <= "\u06ff" and (unicodedata.category(c) == "Lo" or _is_mark(c)) for c in text)
 
 
 def _own_marks(letters: str, named: str) -> str:

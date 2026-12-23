@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { get } from "node:http";
 import { after, before, describe, test } from "node:test";
 import { brotliDecompressSync } from "node:zlib";
-import type { Book, BookDetail, BookList, Page, PageWindow } from "@almaktab/contracts";
+import type { Book, BookDetail, BookList, Page, PageWindow, Topic } from "@almaktab/contracts";
 import pg from "pg";
 import { buildApp } from "../src/app.ts";
 import { config } from "../src/config.ts";
@@ -46,6 +46,30 @@ describe("library", { skip: reachable ? false : "database not reachable" }, () =
     }
     assert.ok(books.length > 0);
     assert.deepEqual(seen, books.map((b) => b.id));
+  });
+
+  test("the topics together carry every block of a book once, and every footnote", async () => {
+    for (const book of books) {
+      const { topics, toc } = (await app.inject(`/v1/books/${book.id}`)).json<BookDetail>();
+      assert.deepEqual(topics, [...new Set(topics)].sort((a, b) => a - b));
+      const ids: number[] = [], notes = new Set<number>(), lost: number[] = [];
+      for (const id of topics) {
+        const topic = (await app.inject(`/v1/books/${book.id}/topics/${id}`)).json<Topic>();
+        assert.equal(topic.id, id);
+        const shown = new Set(topic.footnotes.map((n) => n.id));
+        for (const r of topic.blocks.flatMap((b) => b.footnoteRefs)) assert.ok(r.footnoteId === null || shown.has(r.footnoteId), `${book.name} ${id}`);
+        ids.push(...topic.blocks.map((b) => b.id));
+        for (const n of shown) notes.add(n); // two topics may refer to the same one
+        lost.push(...topic.lostPages);
+      }
+      const pages = await pagesOf(book);
+      assert.deepEqual([...ids, ...notes].sort((a, b) => a - b), pages.flatMap((p) => [...p.blocks, ...p.footnotes]).map((b) => b.id).sort((a, b) => a - b), book.name);
+      assert.deepEqual(lost, pages.filter((p) => p.textLost).map((p) => p.page), book.name);
+
+      const title = toc.find((s) => !topics.includes(s.id));
+      if (title) assert.equal((await app.inject(`/v1/books/${book.id}/topics/${title.id}`)).json<Topic>().id, topics.find((t) => t > title.id));
+      assert.equal((await app.inject(`/v1/books/${book.id}/topics/999999`)).statusCode, 404);
+    }
   });
 
   test("windows and stream both carry the complete text of every book", async () => {

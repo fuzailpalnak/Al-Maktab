@@ -1,8 +1,18 @@
-import type { BookDetail, BookList, Page, PageWindow } from "@almaktab/contracts";
-import { toBook, toPages, toToc } from "./mapper.ts";
+import type { Block, BookDetail, BookList, Footnote, Page, PageWindow, Topic } from "@almaktab/contracts";
+import { NotFound } from "../../lib/errors.ts";
+import { toBlock, toBook, toFootnote, toPages, toToc } from "./mapper.ts";
 import type { BookRow, BooksRepository } from "./repository.ts";
 
 const STREAM_BATCH = 25; // pages read from the database at a time
+
+const western = (label: string) => label.replace(/[٠-٩۰-۹]/g, (d) => String((d.codePointAt(0)! & 0xf) % 10));
+
+/** A marker printed ۱ whose footnote is printed 1 was not recognised by the extractor. */
+function linkByLabel(blocks: Block[], footnotes: Footnote[]): void {
+  for (const block of blocks) for (const ref of block.footnoteRefs) {
+    ref.footnoteId ??= footnotes.find((n) => n.page === block.page && n.label === western(ref.label))?.id ?? null;
+  }
+}
 
 export class BooksService {
   readonly #repo: BooksRepository;
@@ -22,7 +32,36 @@ export class BooksService {
   }
 
   async detail(book: BookRow): Promise<BookDetail> {
-    return { ...toBook(book), toc: toToc(await this.#repo.sections(book.document_id)) };
+    const sections = await this.#repo.sections(book.document_id);
+    return { ...toBook(book), toc: toToc(sections), topics: await this.#topics(book, sections.at(-1)?.ordinal ?? 0) };
+  }
+
+  /** The topic in which `section` is read: itself, or the next one when it is only a title. */
+  async topic(book: BookRow, section: number): Promise<Topic> {
+    const last = (await this.#repo.sections(book.document_id)).at(-1)?.ordinal ?? 0;
+    const topics = await this.#topics(book, last);
+    const at = topics.findIndex((t) => t >= section);
+    if (at < 0) throw new NotFound(`Book ${book.id} has no section ${section}`);
+    const id = topics[at]!;
+    const [rows, [next]] = await Promise.all([
+      this.#repo.sectionBlocks(book.document_id, (topics[at - 1] ?? -1) + 1, id),
+      this.#repo.sections(book.document_id, [id + 1]),
+    ]);
+    const from = at === 0 ? 1 : rows.find((r) => r.kind !== "footnote")?.page_start ?? 1;
+    const to = next?.page ?? book.page_count + 1;
+    const blocks = rows.filter((r) => r.kind !== "footnote").map(toBlock);
+    const footnotes = rows.filter((r) => r.kind === "footnote").map(toFootnote);
+    linkByLabel(blocks, footnotes);
+    return {
+      bookId: book.id, edition: book.document_id, id, blocks, footnotes,
+      lostPages: book.pages_lost.filter((p) => p >= from && p < to),
+    };
+  }
+
+  /** `last`: the book's last section, which is a topic even without text, as no other follows. */
+  async #topics(book: BookRow, last: number): Promise<number[]> {
+    const topics = await this.#repo.sectionsWithText(book.document_id);
+    return topics.at(-1) === last ? topics : [...topics, last];
   }
 
   async window(book: BookRow, from: number, limit: number): Promise<PageWindow> {

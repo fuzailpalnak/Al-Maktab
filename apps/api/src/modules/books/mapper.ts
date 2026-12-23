@@ -22,7 +22,7 @@ export function toToc(rows: SectionRow[]): TocEntry[] {
 function textFields(row: BlockRow) {
   const at = utf16Offsets(row.text);
   const fields: Omit<Footnote, "label"> = {
-    id: row.ordinal, lang: row.lang, dir: row.direction, text: row.text, pageEnd: row.page_end,
+    id: row.ordinal, lang: row.lang, dir: row.direction, text: row.text, page: row.page_start, pageEnd: row.page_end,
     footnoteRefs: [], quranSpans: [], quranRefs: [],
   };
   for (const { kind, start, end, data } of row.annotations) {
@@ -38,7 +38,11 @@ function textFields(row: BlockRow) {
   return fields;
 }
 
-function toBlock(row: BlockRow): Block {
+export function toFootnote(row: BlockRow): Footnote {
+  return { ...textFields(row), label: row.label };
+}
+
+export function toBlock(row: BlockRow): Block {
   return {
     ...textFields(row), kind: row.kind, level: row.level, sectionId: row.section_ordinal,
     ...(row.table_pos && { table: row.table_pos }),
@@ -56,7 +60,7 @@ export function toPages(from: number, to: number, blocks: BlockRow[], sections: 
   for (const row of blocks) {
     const page = pages[row.page_start - from]!;
     if (row.kind === "footnote") {
-      page.footnotes.push({ ...textFields(row), label: row.label });
+      page.footnotes.push(toFootnote(row));
     } else {
       if (page.blocks.length === 0) page.section = refs.get(row.section_ordinal) ?? null;
       page.blocks.push(toBlock(row));

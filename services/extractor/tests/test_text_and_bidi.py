@@ -1,7 +1,7 @@
 """Unit tests for the deterministic core: inverse bidi, normalisation, citations, snippets."""
 
 from almaktab.extract.citations import find_quran, surah_number
-from almaktab.extract.layout import Unit, to_logical
+from almaktab.extract.layout import Unit, mirror_unmapped, to_logical
 from almaktab.extract.model import Glyph
 from almaktab.extract.text import detect_lang, text_class, to_display, to_search
 from almaktab.storage.repository import snippet
@@ -40,6 +40,37 @@ def test_latin_run_inside_rtl_is_restored():
 
 def test_rtl_run_inside_ltr_paragraph():
     assert logical("S", "e", "e", " ", "ل", "ا", "ق", rtl=False) == "See قال"
+
+
+def test_quran_brackets_open_and_close_the_verse_in_an_ltr_paragraph():
+    # ﴿قل﴾ is drawn ﴾لق﴿ whichever way its paragraph runs
+    assert logical("a", " ", "﴾", "ل", "ق", "﴿", " ", "b", rtl=False) == "a ﴿قل﴾ b"
+    assert logical("﴾", "ل", "ق", "﴿", "﴾", "م", "ق", "﴿", rtl=False) == "﴿قم﴾﴿قل﴾"
+    assert logical("﴾", "ل", "ق", rtl=False) == "قل﴾"  # the verse began on the line above
+    assert logical("ل", "ق", "﴿", rtl=False) == "﴿قل"
+
+
+def test_mirrored_brackets_stay_put_in_an_ltr_paragraph():
+    assert logical("a", " ", "(", "ﷺ", ")", " ", "b", rtl=False) == "a (ﷺ) b"
+
+
+def _mirrored(*texts: str, hint: str = " ") -> str:
+    us = units(*texts)
+    for u in us:
+        u.glyph.hint = hint if u.text in "«»{}" else u.text
+    mirror_unmapped(us)
+    return "".join(u.text for u in us)
+
+
+def test_bracket_without_a_mapping_is_mirrored_in_rtl_text():
+    assert _mirrored("«", "م", "ع", "ن") == "»معن"
+    assert _mirrored("ل", "ا", "ق", " ", "«", ".", "م") == "لاق ».م"
+
+
+def test_bracket_with_a_mapping_or_in_latin_text_is_left_alone():
+    assert _mirrored("«", "م", "ع", hint="«") == "«مع"
+    assert _mirrored("«", "a", "b") == "«ab"
+    assert _mirrored("م", "«", "a") == "م«a"
 
 
 def test_search_folding_unifies_variants():

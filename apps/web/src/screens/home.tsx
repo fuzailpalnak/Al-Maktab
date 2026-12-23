@@ -2,16 +2,16 @@ import { Link } from "react-router";
 import { useBooks } from "../api.ts";
 import { Sheet, Wordmark } from "../components/frame.tsx";
 import { SearchField } from "../components/search-field.tsx";
-import { progress } from "../lib/progress.ts";
+import { placeIn, placePath, progress } from "../lib/progress.ts";
 import { count, titles } from "../lib/text.ts";
 
 const canType = matchMedia("(hover: hover)").matches; // on a phone, focus would open the keyboard
 
 export function HomeScreen() {
   const { data: books } = useBooks();
-  const { last, pages } = progress.use();
-  const book = books?.find((b) => b.id === last);
-  const page = book && pages[book.id];
+  const read = progress.use();
+  const book = books?.find((b) => b.id === read.last);
+  const place = book && placeIn(read, book.id);
   const title = book && titles(book.title, book.name);
   return (
     <Sheet name="home" at="search" mark={false}>
@@ -25,15 +25,15 @@ export function HomeScreen() {
           <div className="main"><SearchField autoFocus={canType} /></div>
           <p className="margin">{books ? `Arabic text of all ${count(books.length, "book")}` : "\u00A0"}</p>
         </div>
-        {page && (
+        {place && (
           <div className="row resume">
             <div className="main">
-              <Link to={`/books/${book.id}/${page}`}>
+              <Link to={placePath(book.id, place)}>
                 {title?.script ? <span lang={title.script.lang} dir="rtl">{title.script.text}</span> : <span>{title?.roman}</span>}
                 <span>Continue reading</span>
               </Link>
             </div>
-            <p className="number red"><span className="desk">Page </span>{page}</p>
+            <p className="number red"><span className="desk">Page </span>{place.page}</p>
           </div>
         )}
       </main>

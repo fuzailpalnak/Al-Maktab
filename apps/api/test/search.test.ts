@@ -29,6 +29,13 @@ test("queries: words, quotes, exclusions, and input that tries to be tsquery syn
   assert.equal(parseQuery("علم ".repeat(60))!.terms.length, 16);
 });
 
+test("words found together are marked together, and nothing else", () => {
+  const marked = (q: string, text: string) => findHighlights(text, parseQuery(q)!.terms, []).map((s) => text.slice(s.start, s.end));
+  const text = "عَنْ أُسَامَةَ رضي الله عنهما قَالَ: بَعَثَنَا رَسُولُ اللهِ ﷺ";
+  assert.deepEqual(marked("عن اسامة رضي الله عنهما", text), ["عَنْ أُسَامَةَ رضي الله عنهما"]);
+  assert.deepEqual(marked("رسول اسامة", text), ["أُسَامَةَ", "رَسُولُ"]);
+});
+
 test("highlights cover whole vocalised words and leave references alone", () => {
   const text = "طَلَبُ الْعِلْمِ (علم) [جامع بيان العلم 1421]";
   const ref = { start: text.indexOf("["), end: text.length };

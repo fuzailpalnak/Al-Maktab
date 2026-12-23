@@ -4,16 +4,17 @@ import { Link } from "react-router";
 import { paths, useBook } from "../api.ts";
 import { Sheet } from "../components/frame.tsx";
 import { Failed, isMissing, NotFound } from "../components/messages.tsx";
-import { progress } from "../lib/progress.ts";
+import { placeIn, placePath, progress, topicPath } from "../lib/progress.ts";
 import { chapters, count, plainTitle, sectionAt, titles } from "../lib/text.ts";
 
 export function BookScreen({ id }: { id: number }) {
   const { data: book, error, retry } = useBook(id);
-  const page = progress.use().pages[id];
+  const place = placeIn(progress.use(), id);
+  const page = place?.page;
   if (isMissing(error)) return <NotFound what="This book" />;
   if (!book) return <Sheet name="book" at="books">{error && <Failed what="The book" retry={retry} />}</Sheet>;
   const { script, roman } = titles(book.title, book.name);
-  const here = page ? sectionAt(book.toc, page)?.id : undefined;
+  const here = place?.topic ?? (page ? sectionAt(book.toc, page)?.id : undefined);
   return (
     <Sheet name="book" at="books" title={plainTitle(book.title, book.name)}>
       <main>
@@ -29,7 +30,7 @@ export function BookScreen({ id }: { id: number }) {
           </div>
         </div>
         <div className="row go">
-          <div className="main"><Link className="solid" to={`/books/${id}/${page ?? 1}`}>{page ? "Continue reading" : "Start reading"}</Link></div>
+          <div className="main"><Link className="solid" to={place ? placePath(id, place) : topicPath(id, book.topics[0] ?? 0)}>{page ? "Continue reading" : "Start reading"}</Link></div>
           {page && <span className="number red"><span className="desk">Page </span>{page}</span>}
         </div>
         {book.toc.length > 0 && <Contents bookId={id} toc={book.toc} here={here} />}
@@ -54,7 +55,7 @@ function Contents({ bookId, toc, here }: { bookId: number; toc: TocEntry[]; here
     );
   };
   const link = (e: TocEntry, depth = 0) => (
-    <Link className={`row entry${e.id === here ? " here" : ""}`} aria-current={e.id === here || undefined} to={`/books/${bookId}/${e.page}`}>{line(e, depth)}</Link>
+    <Link className={`row entry${e.id === here ? " here" : ""}`} aria-current={e.id === here || undefined} to={topicPath(bookId, e.id)}>{line(e, depth)}</Link>
   );
   return (
     <section className="toc" aria-label="Contents">

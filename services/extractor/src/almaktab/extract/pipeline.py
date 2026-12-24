@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import time
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import replace
 from pathlib import Path
@@ -15,7 +16,7 @@ from .. import __version__
 from .citations import find_quran
 from .fonts import FontRegistry
 from .glyphs import Chain, Node, page_glyphs
-from .headings import join_wrapped_titles, mark_headings, section_title, style_of
+from .headings import MAX_CHARS, join_wrapped_titles, mark_headings, on_band, section_title, style_of
 from .layout import block_direction, build_lines, mirror_unmapped, to_logical, visual_units
 from .ledger import Ledger
 from .model import Annotation, Block, Document, Glyph, PageBox, Section
@@ -108,7 +109,7 @@ def _assemble(
     for g in glyphs:
         by_page[g.page].append(g)
     for page in sorted(by_page):
-        lines, attached = build_lines(by_page[page], fonts.mark_component)
+        lines, attached = build_lines(by_page[page], fonts.mark_component, fonts.unshaped)
         filed: set[int] = set()
         for line in lines:
             removed: list[Glyph] = []
@@ -181,6 +182,7 @@ def _assemble(
     if sup_start is not None:
         annotations.append(Annotation("footnote_ref", sup_start, pos, {"label": sup_text}))
     text = "".join(text_parts)
+    annotations = _whole_markers(text, annotations)
     lead = len(text) - len(text.lstrip())
     text = text.strip()
     for a in annotations:
@@ -188,6 +190,19 @@ def _assemble(
         a.end = min(a.end - lead, len(text))
     annotations = [a for a in annotations if a.start >= 0 and a.end > a.start]
     return text, annotations, words, acct
+
+
+def _whole_markers(text: str, refs: list[Annotation]) -> list[Annotation]:
+    """One marker where only the brackets of (1) are raised, and not its number."""
+    out: list[Annotation] = []
+    for a in refs:
+        last = out[-1] if out else None
+        if (last and last.data["label"].strip() == "(" and a.data["label"].strip() == ")"
+                and _DIGITS.match(number := text[last.end : a.start].strip())):
+            out[-1] = Annotation("footnote_ref", last.start, a.end, {"label": f"({number})"})
+        else:
+            out.append(a)
+    return out
 
 
 def _verified(words: Counter) -> tuple[int, int]:
@@ -258,6 +273,7 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
     styles: dict[int, object] = {}
     words: Counter = Counter()
     block_acct: dict[int, Counter] = {}
+    fills: dict[int, list[tuple[float, float, float, float]]] = {}
     list_of = {k: _list_path(m[2]) for k, m in meta.items() if m[0] == "list_item"}
     for key in reading_order(grouped, {k: m[0] for k, m in meta.items()}, list_of):
         glyphs = grouped[key]
@@ -285,6 +301,13 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
         block_acct[id(block)] = acct
         if (style := style_of(glyphs, fonts)) is not None:
             styles[id(block)] = style
+            if style.script == "urdu" and block.lang == "ar":
+                block.lang = "ur"  # عقائد, قصص وعبرت: no letter tells, but Nastaleeq is how Urdu is set
+            if boxes and len(text) <= MAX_CHARS and style.script != "other":
+                page = doc[boxes[0].page - 1]
+                if page.number not in fills:
+                    fills[page.number] = _filled_rects(page)
+                style.band = on_band(boxes[0], fills[page.number], page.rect.width)
         blocks.append(block)
 
     blocks = _merge_footnote_continuations(blocks)
@@ -303,6 +326,7 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
 
     if typed := _promote_typed_footnotes(blocks):
         blocks = _merge_footnote_continuations(blocks)
+    _mark_in_titles(blocks)
     _link_footnotes(blocks)
     headings = mark_headings(blocks, styles)
 
@@ -334,6 +358,12 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
         producer=(doc.metadata or {}).get("producer", ""), tagged=tagged,
         blocks=blocks, sections=sections, page_labels=labels, stats=stats, extractor_version=__version__,
     )
+
+
+def _filled_rects(page: pymupdf.Page) -> list[tuple[float, float, float, float]]:
+    """Coloured fills on a page, as rectangles; white ones are not seen."""
+    return [tuple(d["rect"]) for d in page.get_drawings()
+            if d.get("fill") and min(d["fill"]) < 0.99]
 
 
 def _image_only_pages(doc: pymupdf.Document, ledger: Ledger) -> list[int]:
@@ -407,6 +437,10 @@ def _split_label(text: str, ann: list[Annotation]) -> tuple[str | None, str, lis
     if ann and ann[0].kind == "footnote_ref" and ann[0].start == 0:
         first = ann.pop(0)
         label, cut = first.data["label"].strip(), first.end
+    elif ann and ann[-1].kind == "footnote_ref" and ann[-1].end == len(text) and _DIGITS.match(ann[-1].data["label"].strip()):
+        # a note in Latin letters set right to left: its number is drawn first, and reads last
+        last = ann.pop()
+        return last.data["label"].strip(), text[: last.start].rstrip(), ann
     else:
         m = re.match(r"^[(\[]?([0-9٠-٩۰-۹]{1,4})[)\]]?", text)
         if m:
@@ -439,7 +473,7 @@ def _promote_typed_footnotes(blocks: list[Block]) -> int:
         if b.kind == "paragraph" and b.boxes:
             label, text, ann = _split_label(b.text, [replace(a) for a in b.annotations])
             raised = bool(b.annotations) and b.annotations[0].kind == "footnote_ref" and b.annotations[0].start == 0
-            typed = raised or re.match(r"[0-9٠-٩۰-۹]{1,2}\s", b.text)
+            typed = raised or re.match(r"[0-9٠-٩۰-۹]{1,2}(?:\s|[^\W\d_])", b.text)
             if typed and text and label and (label in inline[b.page_start] or (below and raised)):
                 b.kind, b.label, b.text, b.annotations = "footnote", label, text, ann
                 note = b
@@ -454,6 +488,27 @@ def _promote_typed_footnotes(blocks: list[Block]) -> int:
     return promoted
 
 
+def _mark_in_titles(blocks: list[Block]) -> None:
+    """A footnote marker set as plain text in a title, مسارعت (۱) ومبادرت: known by a note of that
+    number on the page that no other marker there names."""
+    named = {(b.page_end, _plain_number(a.data["label"])) for b in blocks if b.kind != "footnote"
+             for a in b.annotations if a.kind == "footnote_ref"}
+    notes = {(b.page_start, _plain_number(b.label)) for b in blocks if b.kind == "footnote" and b.label}
+    for b in blocks:
+        if b.kind not in ("heading", "list_item"):
+            continue
+        for m in re.finditer(r"(?<=\()[0-9٠-٩۰-۹]{1,2}(?=\))", b.text):
+            key = (b.page_end, _plain_number(m.group()))
+            if key in notes - named:
+                b.annotations.append(Annotation("footnote_ref", m.start(), m.end(), {"label": m.group()}))
+                named.add(key)
+
+
+def _plain_number(label: str) -> str:
+    """۱ and ١ as 1: a marker in Urdu digits can have its note in others."""
+    return "".join(str(unicodedata.digit(c, c)) for c in label)
+
+
 def _link_footnotes(blocks: list[Block]) -> None:
     """Point each in-text marker at its footnote: same label, on the marker's page or the next
     (Word footnotes can spill over), nearest first. Word files all notes of a page after the
@@ -461,20 +516,51 @@ def _link_footnotes(blocks: list[Block]) -> None:
     by_label: dict[str, list[Block]] = defaultdict(list)
     for b in blocks:
         if b.kind == "footnote" and b.label:
-            by_label[b.label].append(b)
+            by_label[_plain_number(b.label)].append(b)
     for b in blocks:
         if b.kind == "footnote":
             continue
         for a in b.annotations:
             if a.kind != "footnote_ref":
                 continue
-            cands = [f for f in by_label.get(a.data.get("label", ""), [])
+            cands = [f for f in by_label.get(_plain_number(a.data.get("label", "")), [])
                      if (f.ordinal > b.ordinal and b.page_end <= f.page_start <= b.page_end + 1)
                      or (f.ordinal < b.ordinal and f.page_start == b.page_end)]
             if cands:
                 # same page before next page; then notes after the marker before earlier ones
                 a.data["block"] = min(cands, key=lambda f: (
                     f.page_start != b.page_end, f.ordinal < b.ordinal, abs(f.ordinal - b.ordinal))).ordinal
+    _notes_overleaf(blocks)
+
+
+def _notes_overleaf(blocks: list[Block]) -> None:
+    """Where the numbers start over at the foot of a page, (1) (2) ... (1), the last marker's note
+    is note 1 of the next page: Word broke the page after placing it. Known by that note having no
+    marker of its own, while the note on this page has another."""
+    markers: dict[int, list[tuple[Block, Annotation]]] = defaultdict(list)
+    for b in blocks:
+        for a in b.annotations:
+            if b.kind != "footnote" and a.kind == "footnote_ref" and "block" in a.data:
+                markers[a.data["block"]].append((b, a))
+    for ordinal, shared in markers.items():
+        page = blocks[ordinal].page_start
+        if any(b.page_end == page for b, _ in shared):
+            # the note has its marker: one on the page before was printed without a note
+            for _, a in (m for m in shared if m[0].page_end < page):
+                del a.data["block"]
+            shared[:] = [m for m in shared if m[0].page_end >= page]
+    for note in blocks:
+        if note.kind != "footnote" or not note.label or note.ordinal in markers:
+            continue
+        number = _plain_number(note.label)
+        for shared in list(markers.values()):
+            b, a = shared[-1]
+            if (len(shared) > 1 and b.page_end == note.page_start - 1 == blocks[a.data["block"]].page_start
+                    and shared[0][0] is not b and _plain_number(a.data["label"]) == number):
+                shared.pop()
+                a.data["block"] = note.ordinal
+                markers[note.ordinal] = [(b, a)]
+                break
 
 
 def _merge_footnote_continuations(blocks: list[Block]) -> list[Block]:

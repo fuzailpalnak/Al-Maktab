@@ -55,6 +55,8 @@ class FontRegistry:
         self._gsub: dict[str, tuple[dict[str, str], dict[str, list[str]], dict[str, int]] | None] = {}
         self._dotted: dict[str, object] = {}
         self._mark_class: dict[tuple[str, int], bool | None] = {}
+        self._unshaped: dict[str, bool] = {}
+        self._drawn: dict[str, _Drawings | None] = {}
 
     def register_page(self, pno: int) -> None:
         if pno in self._seen_pages:
@@ -183,6 +185,15 @@ class FontRegistry:
         entry = self._match(self.key(font_name))[0]
         return entry.file if entry else None
 
+    def unshaped(self, glyph) -> bool:
+        """No shaping tables for this glyph's font, neither embedded nor in the bank."""
+        key = self.key(glyph.font)
+        if key not in self._unshaped:
+            buf = self._buffer(key)
+            self._unshaped[key] = (buf is not None and self._match(key)[0] is None
+                                   and "GSUB" not in TTFont(io.BytesIO(buf), lazy=True))
+        return self._unshaped[key]
+
     def _glyph_info(self, key: str) -> tuple[list[str], dict[int, int]] | None:
         if key not in self._names:
             buf = self._buffer(key)
@@ -243,7 +254,7 @@ class FontRegistry:
             return text
         if info[0][gid] in SPACE_NAMES:
             return " "  # the font's space glyph, whatever ToUnicode calls it (Word has mapped it to َ)
-        named = _from_name(info[0][gid])
+        named = self.drawn_text(font_name, gid) or _from_name(info[0][gid])
         from_name = named is not None
         if named is None:
             named = self._gsub_text(self.key(font_name), gid)
@@ -266,6 +277,11 @@ class FontRegistry:
             return text
         if letters == "\u0640":
             return DROP
+        if self.drawn_text(font_name, gid):
+            # read off the drawing itself: ToUnicode may only choose between ى and ی, ه and ہ
+            own = _letters(text).replace(" ", "")
+            return _own_marks(own if len(own) == len(letters) and to_search(own) == to_search(letters)
+                              else letters, named)
         current = unicodedata.normalize("NFKC", text)
         have = "".join(c for c in current if not _is_mark(c))
         # `have` must hold letters: search folding erases a bare hamza and Arabic punctuation
@@ -291,6 +307,20 @@ class FontRegistry:
         #    differ, such as a Quran typeface, or a missing cmap entry): a Unicode glyph name
         #    (uniFC6A = بر) is still evidence; a GSUB guess is not.
         return _own_marks(_letters(filled), named) if from_name else text
+
+    def drawn_text(self, font_name: str, gid: int) -> str | None:
+        """What an unnamed glyph draws, read from its outline: a composite of named marks is those
+        marks (shadda + fatha, which Word has mapped to ذ), and some ligatures are known by their
+        drawing (outlines.py)."""
+        key = self.key(font_name)
+        if key not in self._drawn:
+            buf = self._buffer(key)
+            try:
+                self._drawn[key] = _Drawings(buf) if buf else None
+            except Exception:  # noqa: BLE001 - an unreadable font only means "unknown"
+                self._drawn[key] = None
+        drawings = self._drawn[key]
+        return drawings.text(gid) if drawings else None
 
     def _marks_ligature(self, font_name: str, gid: int) -> bool:
         maps = self._gsub_maps(self.key(font_name))
@@ -321,8 +351,8 @@ class FontRegistry:
         if self.untrusted(font_name, gid):
             self._chars[key] = None
             return None
-        out = None
-        maps = self._gsub_maps(key[0])
+        out = self.drawn_text(font_name, gid)
+        maps = self._gsub_maps(key[0]) if out is None else None
         if maps is not None and 0 <= gid < len(maps[3]):
             single, liga, cmap, order = maps
 
@@ -608,6 +638,8 @@ class FontRegistry:
         name = info[0][gid]
         if name in SPACE_NAMES:
             return SPACE
+        if drawn := self.drawn_text(font_name, gid):
+            return drawn
         cp = info[1].get(gid)
         text = chr(cp) if cp is not None and cp >= 0x20 else _from_name(name)
         if text is None:
@@ -728,6 +760,40 @@ def _bank_font_for(entry) -> hb.Font | None:
     if entry.file not in _BANK_FONTS:
         _BANK_FONTS[entry.file] = hb.Font(hb.Face(_bank().path(entry).read_bytes()))
     return _BANK_FONTS[entry.file]
+
+
+class _Drawings:
+    """What the outlines of one embedded font say its glyphs are (see FontRegistry.drawn_text)."""
+
+    def __init__(self, buf: bytes):
+        self._tt = TTFont(io.BytesIO(buf), lazy=True)
+        self._order = self._tt.getGlyphOrder() if "glyf" in self._tt else []
+        self._named = set((self._tt.getBestCmap() or {}).values()) if "cmap" in self._tt else set()
+        self._text: dict[int, str | None] = {}
+
+    def text(self, gid: int) -> str | None:
+        if gid not in self._text:
+            self._text[gid] = self._read(gid) if 0 <= gid < len(self._order) else None
+        return self._text[gid]
+
+    def _read(self, gid: int) -> str | None:
+        from .fontbank import outline_hashes
+        from .outlines import OUTLINES
+
+        outline = outline_hashes(self._tt, [gid]).get(gid)
+        if outline is None:
+            return None
+        if known := OUTLINES.get(outline[:12]):
+            return known
+        name = self._order[gid]
+        glyph = self._tt["glyf"][name]
+        if name in self._named or _from_name(name) is not None or not glyph.isComposite():
+            return None
+        parts = [_from_name(c.glyphName) for c in glyph.components]
+        if None in parts:
+            return None
+        text = unicodedata.normalize("NFKC", "".join(parts))
+        return text if text and all(_is_mark(c) for c in text) else None
 
 
 _SIGNS = {"\ufdfa", "\ufdfb", "\ufdfd"}  # ﷺ ﷻ ﷽

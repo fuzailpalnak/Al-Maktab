@@ -28,7 +28,10 @@ Classical print: ink on paper, square corners, visible rules. The tokens are at 
   1280px: rail, text, footnotes. Below 1024px there is one column, with the spine at its right edge.
 - **The scripts come first.** Never `letter-spacing`, justified text, drop caps or clipped overflow on Arabic or
   Urdu. Line height: Urdu 2.25–2.45, Arabic 2.0–2.15. Mark such text with `lang`; the styles hang on it.
-- **Rubric red** means only: read this far, this row, this footnote, this link. Everything else is ink and paper.
+- **Rubric red** means only: read this far, this row, this footnote, this link. Everything else is ink and paper,
+  but for the headings of a topic.
+- **Headings go by level**, never by which one is being read: the title large in ink over a hairline,
+  then bold in lapis, then bold in ochre. The same heading looks the same on every page of every book.
 - **One topic to a page.** A long one is divided into parts, between passages. Printed page
   numbers do not interrupt the text; the top of a topic names its pages, for quoting.
 - **Arabic first.** Urdu and Roman are switched on in the rail, either or both. A translation is smaller, grey,

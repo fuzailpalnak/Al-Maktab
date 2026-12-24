@@ -122,3 +122,10 @@ export function chapters(toc: TocEntry[]): Chapter[] {
 export const sectionAt = (toc: TocEntry[], page: number) => toc.findLast((t) => t.page <= page) ?? null;
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+
+/** How deep a heading stands in the book: 1 for a title, 2 under it, 3 under that and below. */
+export function levelOf(toc: TocEntry[], id: number): 1 | 2 | 3 {
+  const up = (of: number) => toc.find((e) => e.id === of)?.parentId ?? null;
+  const parent = up(id);
+  return parent === null ? 1 : up(parent) === null ? 2 : 3;
+}

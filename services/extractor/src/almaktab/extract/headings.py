@@ -12,7 +12,8 @@ Rules, in terms of a block's dominant font, size and colour:
     large too, but there is only one;
   * covers (the first page, and pages repeating a line of it) carry no section titles;
   * a tagged heading whose style is mostly used for ordinary text is ordinary text.
-Levels follow size, a bulleted title ranking below a plain one of about its size.
+Levels follow size, a bulleted title ranking below a plain one of about its size, and one printed
+on a coloured band above it.
 """
 
 from __future__ import annotations
@@ -24,12 +25,13 @@ from itertools import pairwise
 from statistics import median
 
 from .fonts import FontRegistry, norm_font_name
-from .model import Block, Glyph
+from .model import Block, Glyph, PageBox
 from .text import NUM, RTL, text_class
 
 LARGER = 1.08     # title size / Urdu body size: the smallest seen is 24 / 22.1
 BODY_SHARE = 0.1  # without Urdu prose, the body size is the smallest with this share of the Urdu
 SAME_RANK = 1.12  # sizes this close, in one colour, are one rank (authors shrink long titles)
+SAME_BAND = 1.25  # titles on a band look alike whatever their size, so allow them more
 MAX_CHARS = 160
 MAX_LINES = 3
 LINE_GAP = 2.2    # of the size: Nastaleeq titles are set with wide leading
@@ -45,6 +47,16 @@ class Style:
     size: float
     color: int
     lines: int
+    band: bool = False  # printed on a filled band across the text
+
+
+def on_band(box: PageBox, fills: list[tuple[float, float, float, float]], page_width: float) -> bool:
+    """Whether one of a page's filled rectangles (x0, y0, x1, y1) is a band behind this title: as
+    wide as the text column and little higher than the title itself, unlike a page background."""
+    mid = (box.y0 + box.y1) / 2
+    return any(x1 - x0 >= 0.5 * page_width and x0 <= box.x0 + 1 and x1 >= box.x1 - 1
+               and y0 <= mid <= y1 and y1 - y0 <= 2 * (box.y1 - box.y0)
+               for x0, y0, x1, y1 in fills)
 
 
 def style_of(glyphs: list[Glyph], fonts: FontRegistry) -> Style | None:
@@ -183,19 +195,22 @@ def _cover_pages(blocks: list[Block]) -> set[int]:
 
 
 def _rank(headings: list[Block], styles: dict[int, Style]) -> None:
-    """Levels 1, 2, ... by size. Titles of one colour and nearly one size are one rank."""
-    by_look: dict[tuple[int, bool], list[Block]] = defaultdict(list)
+    """Levels 1, 2, ... by size. Titles of one colour and nearly one size are one rank, unless
+    only some of them are printed on a band."""
+    by_look: dict[tuple[int, bool, bool], list[Block]] = defaultdict(list)
     for b in headings:
-        by_look[(styles[id(b)].color, bool(_BULLET.match(b.text)))].append(b)
+        s = styles[id(b)]
+        by_look[(s.color, bool(_BULLET.match(b.text)), s.band)].append(b)
     ranks: list[tuple[float, bool, list[Block]]] = []
-    for (_, bulleted), group in by_look.items():
+    for (_, bulleted, band), group in by_look.items():
+        close = SAME_BAND if band else SAME_RANK
         group.sort(key=lambda b: -styles[id(b)].size)
         while group:
             top = styles[id(group[0])].size
-            same = [b for b in group if styles[id(b)].size * SAME_RANK >= top]
+            same = [b for b in group if styles[id(b)].size * close >= top]
             group = group[len(same):]
             size = median(styles[id(b)].size for b in same)
-            ranks.append((size / SAME_RANK if bulleted else size, bulleted, same))
+            ranks.append((size / SAME_RANK if bulleted else size * SAME_RANK if band else size, bulleted, same))
     ranks.sort(key=lambda r: -r[0])
     level, last = 0, (0.0, False)
     for size, bulleted, group in ranks:

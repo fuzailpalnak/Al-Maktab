@@ -1,6 +1,6 @@
 [project]
 name = "almaktab"
-version = "0.7.1"
+version = "0.8.1"
 description = "Al-Maktab: deterministic PDF digitisation and storage for an Arabic/Urdu digital library"
 requires-python = ">=3.12"
 dependencies = [

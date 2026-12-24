@@ -1,6 +1,7 @@
 /* Classical print: ink on paper, square corners, and one ruled line, the spine, down every screen.
    Text stands left of it; what belongs beside the text, such as page numbers and footnotes, right of it.
-   The rubric red says only: this far read, this row, this footnote, this link. */
+   The rubric red says only: this far read, this row, this footnote, this link.
+   Lapis and ochre mark only the second and third level of heading above a topic. */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@500;700;900&display=swap');
 
 :root {
@@ -12,6 +13,8 @@
   --ink-secondary: #4A4843;
   --ink-muted: #76736C;
   --accent-rubric: #A8241C;
+  --ink-lapis: #1F4A80;
+  --ink-ochre: #85530F;
   --rule-strong: #111111;
   --rule-hairline: #D6D3CB;
   --urdu: "Noto Nastaliq Urdu", serif;
@@ -27,13 +30,14 @@
 :root[data-theme="sepia"] {
   --bg-paper: #F2EAD9; --bg-hover: #E8DEC8; --bg-elevated: #F8F2E5;
   --ink-primary: #241F19; --ink-secondary: #5B5246; --ink-muted: #72685A;
-  --rule-strong: #241F19; --rule-hairline: #CFC4AE;
+  --rule-strong: #241F19; --rule-hairline: #CFC4AE; --ink-lapis: #1F4474; --ink-ochre: #7A4A0C;
 }
 :root[data-theme="night"] {
   color-scheme: dark;
   --bg-paper: #121110; --bg-hover: #1C1B19; --bg-elevated: #1C1B19;
   --ink-primary: #ECE7DD; --ink-secondary: #9C968B; --ink-muted: #8A8479;
   --rule-strong: #ECE7DD; --rule-hairline: rgba(236,231,221,0.14); --accent-rubric: #C85A44;
+  --ink-lapis: #93B7E3; --ink-ochre: #D8A557;
 }
 
 html { scrollbar-gutter: stable } /* the spine stays put between a short screen and a long one */
@@ -255,12 +259,18 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .count { display: flex; justify-content: space-between; gap: 24px }
 .opening { position: relative; padding: 0 0 24px; margin-bottom: 48px; text-align: right }
 .opening::after { content: ""; position: absolute; left: 0; right: calc(-1 * var(--g)); bottom: 0; height: 2px; background: var(--rule-strong) } /* it meets the spine */
-.opening h1 { font-size: calc(38px * var(--k)); text-wrap: balance }
-.opening h1[lang="ur-Latn"], .opening h1:not([lang]) { font-family: var(--display); font-weight: 700; line-height: 1.35; padding-top: 12px }
-.opening .chapter { padding-top: 12px; color: var(--ink-secondary); font-size: 18px }
+/* The level of a heading in the book sets its size and colour, so it is the same on every page:
+   1 the title, in ink over a hairline; 2 and 3 under it, bold, in lapis and ochre. */
+.opening :is(.l1, .l2, .l3) { font-size: calc(var(--at) * var(--k)); font-weight: 700; padding-top: 8px }
+.opening .l1 { --at: 34px; font-weight: 400; padding-top: 12px }
+.opening .l2 { --at: 25px; color: var(--ink-lapis) }
+.opening .l3 { --at: 21px; color: var(--ink-ochre) }
+.opening .l1 + :is(.l2, .l3) { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule-hairline) }
+.opening [lang="ar"].l2 { --at: 31px }
+.opening [lang="ar"].l3 { --at: 27px }
+.opening [lang="ur-Latn"], .opening h1:not([lang]) { line-height: 1.5 }
+.opening .l1:is([lang="ur-Latn"], :not([lang])) { font-family: var(--display); font-weight: 700; line-height: 1.35 }
 .opening .roman { font-size: calc(20px * var(--k)); color: var(--ink-secondary) }
-.further { padding: 0 0 32px; text-align: right }
-.further h1 { font-size: 20px; color: var(--ink-secondary) }
 
 /* Arabic: large, in ink. A translation: under it, smaller, named, and ruled on the side it is read from. */
 .passage + .passage { margin-top: var(--gap) }

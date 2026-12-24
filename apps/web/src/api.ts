@@ -31,6 +31,12 @@ export const paths = {
 export const getSearch = (q: string, bookId: number | null, cursor?: string) =>
   get<SearchResult>(paths.search(q, bookId, cursor));
 
+/** Loads these again from the server and puts them in the browser's cache in place of its old copies. */
+export async function renew(...stale: string[]): Promise<void> {
+  const responses = await Promise.all(stale.map((path) => fetch(`/v1${path}`, { cache: "reload" })));
+  await Promise.all(responses.map((r) => r.arrayBuffer())); // stored only once read to the end
+}
+
 const cache = new Map<string, unknown>();
 const CACHED = 50;
 

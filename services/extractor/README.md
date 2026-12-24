@@ -87,7 +87,9 @@ extractor does about each:
    Headings are judged by print, not tags (`headings.py`): a title is short and set in a
    Nastaleeq font larger than the book's Urdu body text (or in coloured Arabic), in a style the
    book repeats. Levels follow size. Tagged headings in body style (89 hadith lines in one book)
-   are ordinary text. Books without tags get a section tree the same way.
+   are ordinary text. Books without tags get a section tree the same way. Titles printed on a
+   coloured band rank above titles of nearly the same size without one.
+   A line set in Nastaleeq is Urdu even when none of its letters is (`عقائد`, `قصص وعبرت`).
 3. **The font corrects the PDF's ToUnicode table** (`fonts.py`). Word writes wrong mappings in
    places: harakat or tatweel mapped to a space, `لح` mapped as `لِ`, fatha mapped as `ا`, and
    whole scrambled tables (`ل` → `:`). The embedded font knows each glyph through its cmap, glyph
@@ -153,6 +155,13 @@ extractor does about each:
      printed glyphs from them. Arabic typefaces are never touched.
    - **Symbol fonts** (`symbols.py`): honorifics drawn as one private-use glyph are spelled out
      (`رحمه الله`, `رضي الله عنه`, `ﷺ`), per font. A new symbol font needs its codes added there.
+   - **Fonts nobody can shape** (`outlines.py`). A Word 2019 PDF in a font the bank does not have
+     (KFGQPC Uthman Taha Naskh) leaves only ToUnicode, which keeps the first letter of a ligature
+     (`كا` → `ك`) and calls shadda + fatha `ذ`. The drawings still tell: a composite glyph made of
+     named marks is those marks, and ligatures are looked up by a hash of their outline. In such a
+     font a ligature's marks are shared out by drawing order (last letter first) and by which
+     letters vocalised Arabic leaves bare. A glyph that only ToUnicode names makes its word
+     *unverifiable*: agreeing with ToUnicode proves nothing.
 8. **Rule-based semantics** (`citations.py`, `pipeline.py`). Quran passages `﴿…﴾` and
    references `[النحل: 97]` are resolved to surah and ayah. Footnote labels are linked to their
    in-text markers. Display text (NFC, faithful to the author) and search text (folded) are kept

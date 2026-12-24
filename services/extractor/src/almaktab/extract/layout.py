@@ -12,6 +12,7 @@ base glyph whose box contains the mark's centre, at the letter position inside a
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import combinations
 from statistics import median
 
 from .model import Glyph
@@ -55,15 +56,18 @@ def block_direction(glyphs: list[Glyph]) -> str:
     return "rtl" if rtl and rtl >= ltr else "ltr"
 
 
-def build_lines(glyphs: list[Glyph], component=None) -> tuple[list[Line], dict[int, list[tuple[int, Glyph]]]]:
-    """Group one page's glyphs of a block into lines; attach marks. Returns lines + attachments."""
+def build_lines(glyphs: list[Glyph], component=None, unshaped=None) -> tuple[list[Line], dict[int, list[tuple[int, Glyph]]]]:
+    """Group one page's glyphs of a block into lines; attach marks. Returns lines + attachments.
+    `unshaped(glyph)` tells whether its font has no shaping tables anywhere (see _share_out)."""
     is_dot = lambda g: g.note == "dot" or all_marks(g.text)
     bases = [g for g in glyphs if not is_dot(g)]
     marks = [g for g in glyphs if is_dot(g)]
     sized = [g.size for g in bases if not g.text.isspace()] or [g.size for g in glyphs] or [10.0]
     med = median(sized)
-    normal = sorted((g for g in bases if g.size >= 0.8 * med), key=lambda g: (g.baseline, g.x0))
-    small = [g for g in bases if g.size < 0.8 * med]
+    raised = _raised_markers(bases)
+    normal = sorted((g for g in bases if g.size >= 0.8 * med and id(g) not in raised),
+                    key=lambda g: (g.baseline, g.x0))
+    small = [g for g in bases if g.size < 0.8 * med or id(g) in raised]
 
     lines: list[Line] = []
     for g in normal:
@@ -105,7 +109,95 @@ def build_lines(glyphs: list[Glyph], component=None) -> tuple[list[Line], dict[i
     used_hints: dict[int, list[int]] = {}
     for m in sorted(marks, key=lambda g: g.seq):
         _attach_mark(m, lines, attached, component, used_hints)
+    for ln in lines:
+        for g in ln.glyphs:
+            if unshaped and len(g.text) > 1 and attached.get(id(g)) and unshaped(g):
+                attached[id(g)] = _share_out(g, attached[id(g)])
     return lines, attached
+
+
+def _raised_markers(bases: list[Glyph]) -> set[int]:
+    """id() of the glyphs of footnote markers, "(3)", that are small and raised beside the word
+    drawn just before or just after them. The block's median size does not show it where a long reference in small print
+    pulls the median down: the marker then made a line of its own above its word."""
+    out: set[int] = set()
+    word: Glyph | None = None  # the last glyph drawn that is not part of a marker
+    run: list[Glyph] = []
+
+    def beside(w: Glyph | None) -> bool:
+        return w is not None and all(
+            g.size < 0.8 * w.size and 0.15 * w.size < w.baseline - g.baseline <= 0.8 * w.size
+            and abs(g.x0 - w.x0) < 3 * w.size for g in run)
+
+    def close(after: Glyph | None) -> None:
+        if any(text_class(g.text) == NUM for g in run) and (beside(word) or beside(after)):
+            out.update(id(g) for g in run)
+            # its blanks are raised with it, and would keep it on a line of their own
+            out.update(id(b) for b in bases if b.text.isspace() and b.size < 1.05 * run[0].size
+                       and abs(b.baseline - run[0].baseline) < 0.1 * b.size
+                       and any(abs(b.x0 - g.x0) < 2 * g.size for g in run))
+
+    for g in sorted(bases, key=lambda g: g.seq):
+        if g.text.isspace():
+            continue
+        if (g.text in "()[]" or text_class(g.text) == NUM) and (word is None or g.size < 0.8 * word.size):
+            if run and abs(g.baseline - run[-1].baseline) > 0.1 * g.size:
+                close(g)
+                run = []
+            run.append(g)
+            continue
+        close(g)
+        word, run = g, []
+    close(None)
+    return out
+
+
+_VOWELS = frozenset("\u064b\u064c\u064d\u064e\u064f\u0650\u0652")
+_SHADDA = "\u0651"
+
+
+def _share_out(base: Glyph, marks: list[tuple[int, Glyph]]) -> list[tuple[int, Glyph]]:
+    """Marks of a ligature whose font has no anchors to say which letter each is on: decide them
+    together. Shapers draw them last letter first, and a letter has one vowel, so as many marks
+    as letters leave no choice. With fewer, the bare letters are those that vocalised Arabic
+    leaves bare (ا ى, a ي or و that lengthens the vowel before it, the ل before a doubled
+    letter), and the marks' positions decide what is still open."""
+    k = len(base.text)
+    if any(is_mark(c) or text_class(c) != RTL for c in base.text):
+        return marks
+    if any(m.note or not m.text or not set(m.text) <= _VOWELS | {_SHADDA, "\u0670"} for _, m in marks):
+        return marks
+    groups: list[list[Glyph]] = []  # what one letter carries, in reading order
+    for _, m in sorted(marks, key=lambda a: -a[1].seq):
+        last = groups[-1] if groups else None
+        if (last and (m.text == _SHADDA) != (last[0].text == _SHADDA) and len(last) == 1
+                and _SHADDA not in (m.text + last[0].text).replace(_SHADDA, "", 1)
+                and abs(m.x0 - last[0].x0) < 0.2 * base.size):
+            last.append(m)
+        else:
+            groups.append([m])
+    if len(groups) > k or any(sum(c in _VOWELS for m in gr for c in m.text) > 1 for gr in groups):
+        return marks
+    if len(groups) < k and base.text[-1] in "اى" and any("\u064b" in m.text for _, m in marks):
+        return marks  # both spellings are in use, ًا and اً: nothing here says which was typed
+    width = (base.x1 - base.x0) or 1.0
+
+    def cost(letters: tuple[int, ...]) -> tuple[int, int, float]:
+        on = {i: "".join(m.text for m in gr) for i, gr in zip(letters, groups, strict=True)}
+        odd = 0
+        for i, ch in enumerate(base.text):
+            if i in on:
+                continue
+            before = on.get(i - 1, "")
+            long = ch in "اى" or ch in "يی" and "\u0650" in before or ch == "و" and "\u064f" in before
+            odd += not (long or ch == "ل" and _SHADDA in on.get(i + 1, ""))
+        away = sum(abs((base.x1 - (gr[0].x0 + gr[0].x1) / 2) / width - (i + 0.5) / k)
+                   for i, gr in zip(letters, groups, strict=True))
+        return sum(base.text[i] in "اى" for i in letters), odd, away
+
+    best = min(combinations(range(k), len(groups)), key=cost)
+    return [(i, m) for i, gr in zip(best, groups, strict=True)
+            for m in sorted(gr, key=lambda m: m.text != _SHADDA)]
 
 
 def _attach_mark(m: Glyph, lines: list[Line], attached: dict[int, list[tuple[int, Glyph]]],
@@ -119,8 +211,8 @@ def _attach_mark(m: Glyph, lines: list[Line], attached: dict[int, list[tuple[int
         if base is not None:
             attached.setdefault(id(base), []).append((max(len(base.text) - 1, 0), m))
             return
-    line = min(lines, key=lambda ln: abs(ln.baseline - m.baseline))
     mc = (m.x0 + m.x1) / 2
+    line = _line_of_next_letter(m, mc, lines) or min(lines, key=lambda ln: abs(ln.baseline - m.baseline))
     candidates = [g for g in line.glyphs if not g.text.isspace()]
     if not candidates:
         line.glyphs.append(m)
@@ -157,6 +249,19 @@ def _attach_mark(m: Glyph, lines: list[Line], attached: dict[int, list[tuple[int
             frac = 1 - frac
         idx = letters[min(len(letters) - 1, max(0, int(frac * len(letters))))]
     attached.setdefault(id(base), []).append((idx, m))
+
+
+def _line_of_next_letter(m: Glyph, mc: float, lines: list[Line]) -> Line | None:
+    """The line of the letter drawn right after a mark, when the mark is plausibly on it. A vowel
+    over a tall letter (لأَ) can be nearer the baseline of the line above than its own."""
+    after = [(g.seq, ln, g) for ln in lines for g in ln.glyphs if g.seq > m.seq and not g.text.isspace()]
+    if not after:
+        return None
+    seq, line, g = min(after, key=lambda a: a[0])
+    if (seq - m.seq <= 4 and abs(g.baseline - m.baseline) <= g.size  # the highest seen is 0.96
+            and g.x0 - 0.5 * g.size <= mc <= g.x1 + 0.5 * g.size):
+        return line
+    return None
 
 
 def _hinted_letter(base: Glyph, mark: str, skip: list[int]) -> tuple[int, int] | None:
@@ -204,7 +309,12 @@ def visual_units(line: Line, attached: dict[int, list[tuple[int, Glyph]]],
     """Units of a line in left-to-right visual order, with implicit spaces made explicit.
     Space glyphs found invisible are left out, and appended to `removed`."""
     # Zero-width glyphs sharing an edge with a wide one sit at its left boundary: x1 breaks ties.
-    gl = sorted(line.glyphs, key=lambda g: (round(g.x0, 1), g.x1, g.seq))
+    # So do thin spaces a hair inside it (آپ پر: the space starts 0.1 pt right of the edge of پ).
+    def left(g: Glyph) -> float:
+        thin = g.text.isspace() and g.x1 - g.x0 < 0.05 * g.size
+        return g.x0 - 0.01 * g.size if thin else g.x0
+
+    gl = sorted(line.glyphs, key=lambda g: (round(left(g), 1), g.x1, g.seq))
     # Producers that draw real space glyphs never need gap-based spaces; Nastaleeq glyph boxes
     # leave gaps inside words, so guessing there would split words.
     implicit = not any(g.text.isspace() for g in gl)
@@ -238,7 +348,7 @@ def _invisible_space(gl: list[Glyph], i: int) -> bool:
         for h in gl[lo:hi]:
             if h.note == "dot" or h.text.isspace() or all_marks(h.text):
                 continue
-            if g.x0 - 0.01 <= h.x0 < g.x0 + 0.3 * width:
+            if g.x0 - 0.05 * width <= h.x0 < g.x0 + 0.3 * width:
                 return True
             # a letter on the same baseline whose box spans the whole space: no room of its own.
             # (Partial overlap is ordinary kerning next to a real, visible gap.)

@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import tempfile
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -56,13 +57,18 @@ def gsub_md5(tt: TTFont) -> str | None:
     return hashlib.md5(tt.reader["GSUB"], usedforsecurity=False).hexdigest() if "GSUB" in tt else None
 
 
-def outline_hashes(tt: TTFont) -> dict[int, str]:
-    """glyph id -> hash of its outline, for glyphs that have one (subsets empty the rest)."""
+def outline_hashes(tt: TTFont, only: Iterable[int] | None = None) -> dict[int, str]:
+    """glyph id -> hash of its outline, for glyphs that have one (subsets empty the rest), or for
+    just the glyph ids in `only`."""
     out: dict[int, str] = {}
     if "glyf" not in tt:
         return out
     glyf = tt["glyf"]
-    for gid, name in enumerate(tt.getGlyphOrder()):
+    order = tt.getGlyphOrder()
+    for gid in range(len(order)) if only is None else only:
+        if gid >= len(order):
+            continue
+        name = order[gid]
         try:
             g = glyf[name]
             if g.numberOfContours == 0:
@@ -77,6 +83,12 @@ def outline_hashes(tt: TTFont) -> dict[int, str]:
             continue
         out[gid] = hashlib.md5(data.encode(), usedforsecurity=False).hexdigest()
     return out
+
+
+def _drawn_gids(tt: TTFont) -> list[int]:
+    """Glyph ids with outline data: a subsetter leaves the others empty."""
+    loca = tt["loca"]
+    return [g for g in range(tt["maxp"].numGlyphs) if loca[g + 1] > loca[g]]
 
 
 def compatible(bank_adv: list[int], subset_adv: list[int]) -> bool:
@@ -104,7 +116,7 @@ class FontBank:
         self.root = Path(root)
         self.entries: list[Entry] = []
         self._adv: dict[str, list[int]] = {}
-        self._out: dict[str, dict[int, str]] = {}
+        self._out: dict[str, tuple[TTFont, set[int], dict[int, str]]] = {}
         idx = self.root / self.INDEX
         if idx.exists():
             self.entries = [Entry(**e) for e in json.loads(idx.read_text())]
@@ -130,10 +142,16 @@ class FontBank:
                 return e
         return None
 
-    def _outlines(self, e: Entry) -> dict[int, str]:
+    def _outlines(self, e: Entry, gids: Iterable[int]) -> dict[int, str]:
+        """Hashes of (at least) these glyphs. Bank fonts have up to 25,000 outlines, a subset a few
+        hundred: only what is compared is read."""
         if e.file not in self._out:
-            self._out[e.file] = outline_hashes(TTFont(self.path(e), lazy=True))
-        return self._out[e.file]
+            self._out[e.file] = (TTFont(self.path(e), lazy=True), set(), {})
+        tt, read, hashes = self._out[e.file]
+        if new := set(gids) - read:
+            hashes.update(outline_hashes(tt, sorted(new)))
+            read |= new
+        return hashes
 
     def match_outlines(self, subset: TTFont) -> tuple[Entry | None, set[int]]:
         """A build that extends or revises another (Traditional Arabic 1167 vs 1094) numbers the
@@ -143,17 +161,28 @@ class FontBank:
         if "glyf" not in subset:
             return None, set()
         fp = Fingerprint.of(subset)
-        sub = outline_hashes(subset)
+        drawn = _drawn_gids(subset)
+        sub: dict[int, str] = {}
+        read = 0  # how many of `drawn` are hashed in `sub`
         best: tuple[Entry, int, set[int]] | None = None
         for e in self.entries:
             n = e.fingerprint["num_glyphs"]
             if e.fingerprint["units_per_em"] != fp.units_per_em or not 0.8 < n / fp.num_glyphs < 1.25:
                 continue
-            bank = self._outlines(e)
-            shared = [g for g in sub if g in bank]
-            differ = {g for g in shared if sub[g] != bank[g]}
-            same = len(shared) - len(differ)
-            if same >= 30 and len(differ) <= 0.02 * len(shared) and (best is None or same > best[1]):
+            shared, differ = 0, set()
+            for at in range(0, len(drawn), 64):
+                part = drawn[at : at + 64]
+                if at >= read:
+                    sub.update(outline_hashes(subset, part))
+                    read = at + len(part)
+                bank = self._outlines(e, part)
+                both = [g for g in part if g in sub and g in bank]
+                shared += len(both)
+                differ |= {g for g in both if sub[g] != bank[g]}
+                if len(differ) > 0.02 * len(drawn):
+                    break  # already too many, whatever the rest is like: most fonts end here
+            same = shared - len(differ)
+            if same >= 30 and len(differ) <= 0.02 * shared and (best is None or same > best[1]):
                 best = (e, same, differ)
         return (best[0], best[2]) if best else (None, set())
 

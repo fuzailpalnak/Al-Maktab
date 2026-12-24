@@ -325,6 +325,11 @@ def check_run(run: list[Unit], script: str, owners: Ownership, fonts: FontRegist
             continue
         # Different glyph choices (optional ligatures, combined marks): compare what the glyphs
         # spell, read from the font, letters in drawing order.
+        if script == "rtl" and any(fonts.glyph_chars(font_name, t.base) is None for t in pdf):
+            # Only ToUnicode names this glyph, and our text came from there: agreeing with it
+            # proves nothing. (كا recorded as كَ used to pass this way.)
+            result = result or Check("unverifiable", "only ToUnicode names a glyph")
+            continue
         a = _spelling(fonts, font_name, pdf, tounicode, script == "rtl")
         b = _spelling(fonts, font_name, ours, {}, script == "rtl")
         if a is None or b is None:

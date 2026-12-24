@@ -2,14 +2,14 @@ import type { BookDetail, TocEntry, Topic } from "@almaktab/contracts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { List, Search, Type } from "lucide-react";
-import { useBook, usePage, useTopic } from "../api.ts";
+import { paths, renew, useBook, usePage, useTopic } from "../api.ts";
 import { Named, ReaderSheet } from "../components/frame.tsx";
 import { Failed, isMissing, NotFound } from "../components/messages.tsx";
 import { InBookSearch } from "../components/search-field.tsx";
 import { layOut, partOf, partOfPage, type Item } from "../lib/passages.ts";
 import { saveProgress, topicPath } from "../lib/progress.ts";
 import { settings } from "../lib/settings.ts";
-import { plainTitle, sectionAt, titles } from "../lib/text.ts";
+import { levelOf, plainTitle, sectionAt, titles } from "../lib/text.ts";
 import { ContentsList, Display, Drawer, PageJump, Toggle, Translations } from "../reader/controls.tsx";
 import { BlockText, Notes, Passage, type Reading } from "../reader/part-text.tsx";
 import { noteLinks } from "../reader/note-links.ts";
@@ -65,7 +65,10 @@ function Reader({ book, topic, asked }: { book: BookDetail; topic: Topic; asked:
 
   useEffect(() => () => noteLinks.click(null), [topic, at]);
   // the books were extracted again while this one was open: old and new ids do not mix
-  useEffect(() => { if (topic.edition !== book.edition) window.location.reload(); }, [topic, book]);
+  // (a plain reload would get the browser's old copy again, and reload for as long as it is kept)
+  useEffect(() => {
+    if (topic.edition !== book.edition) renew(paths.book(book.id), paths.topic(book.id, topic.id)).then(() => window.location.reload(), () => {});
+  }, [topic, book]);
   useEffect(() => {
     const read = setTimeout(() => saveProgress(book.id, { page, topic: topic.id, part: at + 1 }), STAY);
     return () => clearTimeout(read);
@@ -136,20 +139,13 @@ function Reader({ book, topic, asked }: { book: BookDetail; topic: Topic; asked:
       </div></nav>
 
       <main ref={list} className="topic" data-leading={s.leading} style={{ "--size": s.size } as React.CSSProperties}>
-        {at === 0 ? (
-          <header className="opening">
-            <p className="count mono"><span>Topic {place + 1} of {book.topics.length}</span><span>{pages(items, page)}</span></p>
-            {chapters(book.toc, topic.id, laid.leading).map((c) => <Title key={c.id} entry={c} />)}
-            {laid.title ? <h1 lang={laid.title.lang === "en" ? "ur-Latn" : laid.title.lang === "ar" ? "ar" : "ur"} dir={laid.title.dir}><BlockText block={laid.title} harakat={s.harakat} /></h1>
-              : <h1>{label}</h1>}
-            {laid.roman && s.en && <p className="roman" lang="ur-Latn">{laid.roman.text}</p>}
-          </header>
-        ) : (
-          <header className="further">
-            <p className="count mono"><span>Part {at + 1} of {laid.parts.length}</span><span>{pages(items, page)}</span></p>
-            {entry ? <Title entry={entry} head /> : <h1>{label}</h1>}
-          </header>
-        )}
+        <header className="opening">
+          <p className="count mono"><span>{at === 0 ? `Topic ${place + 1} of ${book.topics.length}` : `Part ${at + 1} of ${laid.parts.length}`}</span><span>{pages(items, page)}</span></p>
+          {chapters(book.toc, topic.id, laid.leading).map((c) => <Title key={c.id} entry={c} level={levelOf(book.toc, c.id)} />)}
+          {at === 0 && laid.title ? <h1 className={`l${levelOf(book.toc, topic.id)}`} lang={laid.title.lang === "en" ? "ur-Latn" : laid.title.lang === "ar" ? "ar" : "ur"} dir={laid.title.dir}><BlockText block={laid.title} harakat={s.harakat} /></h1>
+            : entry ? <Title entry={entry} level={levelOf(book.toc, topic.id)} head /> : <h1 className="l1">{label}</h1>}
+          {at === 0 && laid.roman && s.en && <p className="roman" lang="ur-Latn">{laid.roman.text}</p>}
+        </header>
         {at === 0 && <Notes notes={topic.blocks.filter((b) => !laid.parts.some((p) => p.some((i) => !i.lost && i.unit.blocks.includes(b)))).flatMap((b) => laid.notes.get(b.id) ?? [])} {...reading} />}
         {printed && book.hasPdf ? printedPages(items).map((p) => <Printed key={p} book={book} page={p} />)
           : items.map((i) => (i.lost ? <Printed key={`p${i.page}`} book={book} page={i.page} />
@@ -190,10 +186,11 @@ function chapters(toc: TocEntry[], topic: number, leading: number[]): TocEntry[]
   return toc.filter((t) => ids.has(t.id));
 }
 
-function Title({ entry, head = false }: { entry: TocEntry; head?: boolean }) {
+/** A heading above a topic, or (`head`) the topic's own. It looks the same wherever it is shown: the level decides. */
+function Title({ entry, level, head = false }: { entry: TocEntry; level: number; head?: boolean }) {
   const { script, roman } = titles(entry.title);
   const Tag = head ? "h1" : "p";
-  return script ? <Tag className="chapter" lang={script.lang} dir="rtl">{script.text}</Tag> : <Tag className="chapter" lang="ur-Latn">{roman}</Tag>;
+  return script ? <Tag className={`l${level}`} lang={script.lang} dir="rtl">{script.text}</Tag> : <Tag className={`l${level}`} lang="ur-Latn">{roman}</Tag>;
 }
 
 function Printed({ book, page }: { book: BookDetail; page: number }) {

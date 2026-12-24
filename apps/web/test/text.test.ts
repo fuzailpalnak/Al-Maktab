@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TocEntry } from "@almaktab/contracts";
-import { chapters, excerpt, isQuiet, pieces, plainTitle, sectionAt, splitReferences, titles, withoutBullet, withoutHarakat, asPhrase, phraseIn, titleMatches } from "../src/lib/text.ts";
+import { chapters, excerpt, isQuiet, pieces, plainTitle, sectionAt, splitReferences, titles, withoutBullet, withoutHarakat, asPhrase, phraseIn, titleMatches, levelOf } from "../src/lib/text.ts";
 
 const none = { ur: null, ar: null, roman: null };
 const join = (e: ReturnType<typeof excerpt>) => e.pieces.map((p) => (p.hit ? `[${p.text}]` : p.text)).join("");
@@ -84,6 +84,12 @@ test("contents are grouped by chapter at any depth", () => {
   assert.deepEqual(chapters(toc).map((c) => [c.entry.id, c.sections.map((s) => [s.entry.id, s.depth])]), [[1, []], [2, [[3, 1], [4, 2]]], [5, []]]);
   assert.equal(sectionAt(toc, 10)?.id, 4);
   assert.equal(sectionAt(toc, 1), null);
+});
+
+test("a heading's level is its depth in the contents, not the printed level", () => {
+  const e = (id: number, parentId: number | null): TocEntry => ({ id, parentId, page: 1, level: 5, title: none });
+  const toc = [e(1, null), e(2, 1), e(3, 2), e(4, 3)];
+  assert.deepEqual([1, 2, 3, 4, 0].map((id) => levelOf(toc, id)), [1, 2, 3, 3, 1]);
 });
 
 test("a title is found in any script, whatever the accents and letter forms", () => {

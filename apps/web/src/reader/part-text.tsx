@@ -1,11 +1,12 @@
 import type { Block, Footnote, SearchResult } from "@almaktab/contracts";
-import { memo, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { paths, useGet } from "../api.ts";
-import { introduces, layers, paragraphs, referencesFrom, searchable, withReferences, type Laid, type Layer, type Paragraph, type Shown, type Unit } from "../lib/passages.ts";
+import { introduces, isVerse, layers, paragraphs, quiet, referencesFrom, searchable, withReferences, type Laid, type Layer, type Paragraph, type Shown, type Unit } from "../lib/passages.ts";
 import { topicPath } from "../lib/progress.ts";
 import { TRANSLATIONS } from "../lib/settings.ts";
 import { count, pieces, withoutBullet, withoutHarakat } from "../lib/text.ts";
+import { noteLinks, useClicked, useLinked, useNarrow } from "./note-links.ts";
 
 /** Latin script in these books is Roman Urdu. */
 const htmlLang = (lang: string) => (lang === "en" ? "ur-Latn" : lang === "ar" || lang === "ur" ? lang : undefined);
@@ -16,9 +17,6 @@ export interface Reading {
   harakat: boolean;
   /** The block or footnote the address leads to. */
   target: number | null;
-  /** The footnote whose marker was clicked. */
-  lit: number | null;
-  light: (note: number) => void;
 }
 
 /** A passage: the Arabic, its footnotes in the margin beside it, and the chosen translations under it. */
@@ -39,9 +37,9 @@ function LayerText({ layer, notes, extra, ...reading }: { layer: Layer; notes: L
   return (
     <div className={`layer ${layer.lang}${layer.translation ? " translation" : ""}`}>
       {paragraphs(layer.blocks).map((p, i, all) => (
-        <div className="block" key={p.blocks[0]!.id}>
+        <div className={`block${introduces(p) ? " intro" : ""}${isVerse(p, all[i - 1]) ? " verse" : ""}`} key={p.blocks[0]!.id}>
           <Notes notes={[...p.blocks.flatMap((b) => notes.get(b.id) ?? []), ...(i === all.length - 1 ? extra : [])]} {...reading} />
-          {i === 0 && name && <span className="label" lang={name[2]}>{name[1]}</span>}
+          {i === 0 && name && <span className="label" lang={name[2] === "ur" ? "ur" : undefined}>{name[1]}</span>}
           <ParagraphText paragraph={p} {...reading} />
         </div>
       ))}
@@ -62,7 +60,7 @@ function ParagraphText({ paragraph, ...reading }: { paragraph: Paragraph } & Rea
   };
   return (
     <>
-      <p className={`t ${kind}${introduces(paragraph) ? " quiet" : ""}${blocks.some((b) => b.id === reading.target) ? " target" : ""}`}
+      <p className={`t ${kind}${quiet(paragraph) ? " quiet" : ""}${blocks.some((b) => b.id === reading.target) ? " target" : ""}`}
         lang={htmlLang(lang)} dir={dir} onClick={lang === "ar" ? tap : undefined}>
         {blocks.map((b, i) => <span id={`b${b.id}`} key={b.id}>{i > 0 && " "}<BlockText block={b} words={lang === "ar"} open={word?.at} {...reading} /></span>)}
       </p>
@@ -72,7 +70,7 @@ function ParagraphText({ paragraph, ...reading }: { paragraph: Paragraph } & Rea
 }
 
 /** A block's text with its footnote markers, and its references set apart from the words. */
-export function BlockText({ block, words = false, open, harakat, light }: { block: Block; words?: boolean; open?: string } & Pick<Reading, "harakat" | "light">) {
+export function BlockText({ block, words = false, open, harakat }: { block: Block; words?: boolean; open?: string } & Pick<Reading, "harakat">) {
   const end = referencesFrom(block);
   const bullet = block.kind === "list_item";
   const inside = <T extends { start: number }>(marks: T[]) => marks.filter((m) => m.start < end);
@@ -85,7 +83,7 @@ export function BlockText({ block, words = false, open, harakat, light }: { bloc
           const id = p.footnoteId;
           if (id === null && !/[\d٠-٩۰-۹]/.test(p.text)) return vowels(p.text); // letters taken for a marker
           return id === null ? <span key={i} className="marker lost">{p.text}</span>
-            : <button key={i} className="marker" aria-label={`Footnote ${p.text}`} onClick={(e) => { e.stopPropagation(); light(id); }}>{p.text}</button>;
+            : <Marker key={i} id={id}>{p.text}</Marker>;
         }
         const text = vowels(i === 0 && !bullet ? withoutBullet(p.text) : p.text);
         const parts = p.kind === "reference" ? [{ text, reference: true }] : withReferences(text);
@@ -111,26 +109,57 @@ function Everywhere({ word, block, bookId, topic }: { word: string; block: numbe
   return (
     <div className="everywhere" dir="rtl" role="status">
       {data && <span dir="ltr">{data.totalIsMinimum && "More than "}{count(data.total, "passage")} in {count(data.books.length, "book")}</span>}
-      {(error || (data && data.total > 0)) && <Link dir="ltr" className="tap under red" to={`/search?q=${encodeURIComponent(word)}`} onClick={remember}>{error ? "Search for this word" : "See them all"}</Link>}
+      {(error || (data && data.total > 0)) && <Link dir="ltr" className="link" to={`/search?q=${encodeURIComponent(word)}`} onClick={remember}>{error ? "Search for this word" : "See them all"}</Link>}
     </div>
   );
 }
 
-/** Footnotes, always open: in the margin beside their text, on a phone under it. */
-export function Notes({ notes, ...reading }: { notes: Footnote[] } & Reading) {
-  if (!notes.length) return null;
-  return <aside className="notes" aria-label="Footnotes">{notes.map((n) => <Note key={n.id} note={n} {...reading} />)}</aside>;
+function Marker({ id, children }: { id: number; children: string }) {
+  const on = useLinked(id);
+  return <button className={`marker${on ? " on" : ""}`} data-marker={id} aria-label={`Footnote ${children}`}
+    onPointerEnter={(e) => { if (e.pointerType === "mouse") noteLinks.point(id); }} onPointerLeave={() => noteLinks.point(null)}
+    onClick={(e) => { e.stopPropagation(); noteLinks.click(id); }}>{children}</button>;
 }
 
-function Note({ note, harakat, target, lit }: { note: Footnote } & Reading) {
+/** Footnotes, open: in the margin beside their text; in one column under it, in a drawer that can be closed. */
+export function Notes({ notes, ...reading }: { notes: Footnote[] } & Reading) {
+  const narrow = useNarrow();
+  const [open, setOpen] = useState(true);
+  if (!notes.length) return null;
+  const all = notes.map((n) => <Note key={n.id} note={n} show={() => setOpen(true)} {...reading} />);
+  if (!narrow) return <aside className="notes" aria-label="Footnotes">{all}</aside>;
+  return (
+    <aside className="notes" aria-label="Footnotes">
+      <button className="mono" aria-expanded={open} onClick={() => setOpen(!open)}><span>{count(notes.length, "footnote")}</span><span aria-hidden="true">{open ? "−" : "+"}</span></button>
+      <div hidden={!open}>{all}</div>
+    </aside>
+  );
+}
+
+function Note({ note, harakat, target, show }: { note: Footnote; show: () => void } & Reading) {
   const box = useRef<HTMLDivElement>(null);
-  const on = lit === note.id;
-  useEffect(() => { if (on) box.current!.scrollIntoView({ block: "nearest" }); }, [on]);
+  const on = useLinked(note.id), clicked = useClicked(note.id);
+  const marker = () => document.querySelector<HTMLElement>(`[data-marker="${note.id}"]`);
+  useEffect(() => {
+    if (!clicked) return;
+    show();
+    requestAnimationFrame(() => box.current?.scrollIntoView({ block: "nearest" }));
+  }, [clicked]);
+  // the lit piece of the spine reaches from the marker's line to the note, also where notes had to move down
+  useLayoutEffect(() => {
+    const from = on && marker()?.getBoundingClientRect(), own = box.current!.getBoundingClientRect();
+    if (!from) return;
+    const middle = (from.top + from.bottom) / 2;
+    box.current!.style.setProperty("--up", `${Math.min(0, middle - own.top)}px`);
+    box.current!.style.setProperty("--down", `${Math.min(0, own.bottom - middle)}px`);
+  }, [on]);
   const text = withoutBullet(harakat || note.lang !== "ar" ? note.text : withoutHarakat(note.text));
   return (
-    <div className={`note${on || target === note.id ? " target" : ""}`} ref={box} id={`b${note.id}`} dir={note.dir}>
+    <div className={`note${on ? " on" : ""}${target === note.id ? " target" : ""}`} ref={box} id={`b${note.id}`} dir={note.dir}
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") noteLinks.point(note.id); }} onPointerLeave={() => noteLinks.point(null)}>
       <p lang={htmlLang(note.lang)}>
-        {note.label && <span className="label">{note.label}</span>}
+        {note.label && <button className="label" aria-label={`Footnote ${note.label}: back to the text`}
+          onClick={() => { noteLinks.click(note.id); marker()?.scrollIntoView({ block: "nearest" }); }}>{note.label}</button>}
         {withReferences(text).map((s, i) => (s.reference ? <span className="ref" key={i}>{s.text}</span> : s.text))}
       </p>
     </div>

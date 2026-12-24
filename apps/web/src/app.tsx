@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { Route, Routes, useLocation, useNavigationType, useParams } from "react-router";
 import { NotFound } from "./components/messages.tsx";
 import { Wordmark } from "./components/frame.tsx";
+import { settings, themeOf } from "./lib/settings.ts";
 import { BookScreen } from "./screens/book.tsx";
 import { BooksScreen } from "./screens/books.tsx";
 import { HomeScreen } from "./screens/home.tsx";
@@ -11,6 +12,12 @@ import { ResultsScreen } from "./screens/results.tsx";
 export function App() {
   const { pathname } = useLocation();
   const type = useNavigationType();
+  const theme = themeOf(settings.use().theme);
+  // the themes are for reading; everything else is on paper. public/theme.js does the same before the first paint
+  useLayoutEffect(() => {
+    if (theme !== "paper" && /^\/books\/\d+\/./.test(pathname)) document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+  }, [pathname, theme]);
   // a new screen opens at its top; going back returns to where it was
   useLayoutEffect(() => { if (type !== "POP") window.scrollTo(0, 0); }, [pathname, type]);
   return (
@@ -59,5 +66,5 @@ function Splash() {
     return () => { on = false; };
   }, [shown]);
   if (!shown) return null;
-  return <div className="splash sheet home" aria-hidden="true"><div className="top" style={{ height: 68 }} /><div className="row title"><div className="main"><Wordmark /></div></div></div>;
+  return <div className="splash" aria-hidden="true"><Wordmark /></div>;
 }

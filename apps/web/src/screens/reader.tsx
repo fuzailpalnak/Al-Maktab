@@ -1,19 +1,22 @@
 import type { BookDetail, TocEntry, Topic } from "@almaktab/contracts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
+import { List, Search, Type } from "lucide-react";
 import { useBook, usePage, useTopic } from "../api.ts";
-import { Sheet } from "../components/frame.tsx";
+import { Named, ReaderSheet } from "../components/frame.tsx";
 import { Failed, isMissing, NotFound } from "../components/messages.tsx";
+import { InBookSearch } from "../components/search-field.tsx";
 import { layOut, partOf, partOfPage, type Item } from "../lib/passages.ts";
 import { saveProgress, topicPath } from "../lib/progress.ts";
 import { settings } from "../lib/settings.ts";
 import { plainTitle, sectionAt, titles } from "../lib/text.ts";
-import { ContentsList, Display, PageJump, Switch, Translations } from "../reader/controls.tsx";
+import { ContentsList, Display, Drawer, PageJump, Toggle, Translations } from "../reader/controls.tsx";
 import { BlockText, Notes, Passage, type Reading } from "../reader/part-text.tsx";
+import { noteLinks } from "../reader/note-links.ts";
 import { PrintedPage } from "../reader/printed-page.tsx";
 
 const Waiting = ({ error, retry }: { error: Error | null; retry: () => void }) =>
-  <Sheet name="reader" at="books">{error && <Failed what="The text" retry={retry} />}</Sheet>;
+  <ReaderSheet>{error && <Failed what="The text" retry={retry} />}</ReaderSheet>;
 
 /** /books/9/5: a printed page. Leads to the topic that is read there. */
 export function PageScreen({ id, page }: { id: number; page: number }) {
@@ -53,14 +56,14 @@ function Reader({ book, topic, asked }: { book: BookDetail; topic: Topic; asked:
   const s = settings.use();
   const navigate = useNavigate();
   const [printed, setPrinted] = useState(false);
-  const [panel, setPanel] = useState<"contents" | "display" | null>(null);
-  const [lit, setLit] = useState<number | null>(null);
+  const [panel, setPanel] = useState<"contents" | "display" | "search" | null>(null);
   const name = plainTitle(book.title, book.name);
   const place = book.topics.indexOf(topic.id);
   const entry = book.toc.find((e) => e.id === topic.id);
-  const reading: Reading = { bookId: book.id, topic: topic.id, harakat: s.harakat, target, lit, light: setLit };
+  const reading: Reading = { bookId: book.id, topic: topic.id, harakat: s.harakat, target };
   const has = (lang: string) => topic.blocks.some((b) => b.lang === lang);
 
+  useEffect(() => () => noteLinks.click(null), [topic, at]);
   // the books were extracted again while this one was open: old and new ids do not mix
   useEffect(() => { if (topic.edition !== book.edition) window.location.reload(); }, [topic, book]);
   useEffect(() => {
@@ -75,7 +78,7 @@ function Reader({ book, topic, asked }: { book: BookDetail; topic: Topic; asked:
 
   // --- keep the passage being read in place when the text changes ---
   const list = useRef<HTMLElement>(null);
-  const text = `${s.ur} ${s.en} ${s.harakat} ${s.size}`;
+  const text = `${s.ur} ${s.en} ${s.harakat} ${s.size} ${s.leading}`;
   const drawn = useRef({ text, reading: [] as { el: Element; top: number }[] });
   if (drawn.current.text !== text) {
     // the page still shows the old text here
@@ -90,49 +93,60 @@ function Reader({ book, topic, asked }: { book: BookDetail; topic: Topic; asked:
     drawn.current.reading = [];
   }, [text]);
 
+  // "/" and the browser's own find key search the book; pressed again inside the search, the find key is the browser's
   useEffect(() => {
-    if (!panel) return;
-    const close = (e: KeyboardEvent) => { if (e.key === "Escape") setPanel(null); };
-    addEventListener("keydown", close);
-    return () => removeEventListener("keydown", close);
+    const press = (e: KeyboardEvent) => {
+      const find = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f";
+      const slash = e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if ((!find && !slash) || (e.target as Element).closest?.("input, dialog") || document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      setPanel("search");
+    };
+    addEventListener("keydown", press);
+    return () => removeEventListener("keydown", press);
+  }, []);
+  const popover = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (panel !== "display") return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setPanel(null); };
+    const press = (e: PointerEvent) => { if (!popover.current?.contains(e.target as Node)) setPanel(null); };
+    addEventListener("keydown", key);
+    addEventListener("pointerdown", press);
+    return () => { removeEventListener("keydown", key); removeEventListener("pointerdown", press); };
   }, [panel]);
-  const toggle = (which: "contents" | "display") => () => setPanel(panel === which ? null : which);
-
-  const contents = <>
-    <PageJump now={page} last={book.pageCount} go={(p) => { setPanel(null); navigate(`/books/${book.id}/${p}`); }} />
-    <ContentsList toc={book.toc} here={topic.id} go={(id) => { setPanel(null); navigate(topicPath(book.id, id)); }} />
-  </>;
-  const display = <Display>{book.hasPdf && <Switch on={printed} onClick={() => setPrinted(!printed)}>Printed page</Switch>}</Display>;
-  const translations = <Translations ur={has("ur")} en={has("en")} />;
+  const close = () => setPanel(null);
   const label = entry ? plainTitle(entry.title) : "Opening";
 
   return (
-    <Sheet name="reader" at="books" title={`${label}, ${name}`}>
-      <div className="gutter desk"><div>
-        <div className="stack">
-          {(state as { search?: boolean } | null)?.search && <button className="tap red" onClick={() => navigate(-1)}>Results</button>}
-          <button className="tap" aria-expanded={panel === "contents"} onClick={toggle("contents")}>Contents</button>
+    <ReaderSheet title={`${label}, ${name}`} where={<>
+      <span aria-hidden="true">/</span><Link className="which" to={`/books/${book.id}`}><Named title={book.title} name={book.name} /></Link>
+      <span className="mono">· Topic {place + 1}</span>
+    </>}>
+      <nav className="rail" aria-label="Reader"><div>
+        {(state as { search?: boolean } | null)?.search && <button className="tool results-link" onClick={() => navigate(-1)}>← Results</button>}
+        <button className="tool" aria-haspopup="dialog" onClick={() => setPanel("contents")}><List size={16} strokeWidth={1.5} aria-hidden="true" />Contents</button>
+        <Translations ur={has("ur")} en={has("en")} />
+        <div className="display-tool" ref={popover}>
+          <button className="tool" aria-expanded={panel === "display"} onClick={() => setPanel(panel === "display" ? null : "display")}><Type size={16} strokeWidth={1.5} aria-hidden="true" />Display</button>
+          {panel === "display" && <section className="popover" aria-label="Display">
+            <Display>{book.hasPdf && <Toggle on={printed} onClick={() => setPrinted(!printed)}>Show the pages as printed</Toggle>}</Display>
+          </section>}
         </div>
-        {translations}
-        <div className="stack">
-          <button className="tap" aria-expanded={panel === "display"} onClick={toggle("display")}>Display</button>
-          {panel === "display" && display}
-        </div>
-      </div></div>
+        <button className="tool" aria-haspopup="dialog" onClick={() => setPanel("search")}><Search size={16} strokeWidth={1.5} aria-hidden="true" />Search</button>
+      </div></nav>
 
-      <main ref={list} className="topic" style={{ "--k": s.size, "--size": s.size } as React.CSSProperties}>
-        <p className="of"><Link className="tap" to={`/books/${book.id}`}>{name}</Link></p>
+      <main ref={list} className="topic" data-leading={s.leading} style={{ "--size": s.size } as React.CSSProperties}>
         {at === 0 ? (
           <header className="opening">
-            <p className="count"><span>Topic {place + 1} of {book.topics.length}</span><span>{pages(items, page)}</span></p>
+            <p className="count mono"><span>Topic {place + 1} of {book.topics.length}</span><span>{pages(items, page)}</span></p>
             {chapters(book.toc, topic.id, laid.leading).map((c) => <Title key={c.id} entry={c} />)}
-            {laid.title ? <h1 lang={laid.title.lang === "en" ? "ur-Latn" : laid.title.lang === "ar" ? "ar" : "ur"} dir={laid.title.dir}><BlockText block={laid.title} harakat={s.harakat} light={setLit} /></h1>
+            {laid.title ? <h1 lang={laid.title.lang === "en" ? "ur-Latn" : laid.title.lang === "ar" ? "ar" : "ur"} dir={laid.title.dir}><BlockText block={laid.title} harakat={s.harakat} /></h1>
               : <h1>{label}</h1>}
             {laid.roman && s.en && <p className="roman" lang="ur-Latn">{laid.roman.text}</p>}
           </header>
         ) : (
           <header className="further">
-            <p className="count"><span>Part {at + 1} of {laid.parts.length}</span><span>{pages(items, page)}</span></p>
+            <p className="count mono"><span>Part {at + 1} of {laid.parts.length}</span><span>{pages(items, page)}</span></p>
             {entry ? <Title entry={entry} head /> : <h1>{label}</h1>}
           </header>
         )}
@@ -143,21 +157,12 @@ function Reader({ book, topic, asked }: { book: BookDetail; topic: Topic; asked:
         <Onward book={book} topic={topic.id} part={at + 1} parts={laid.parts.length} />
       </main>
 
-      {panel === "contents" && <nav className="panel desk" aria-label="Contents"><div data-scrolls>
-        <button className="tap mute" onClick={() => setPanel(null)}>Close</button>
-        {contents}
-      </div></nav>}
-
-      <div className="bar">
-        {panel === "contents" && <section className="sheet-up" data-scrolls aria-label="Contents">{contents}</section>}
-        {panel === "display" && <section className="sheet-up" aria-label="Display">{display}</section>}
-        <nav aria-label="Reader">
-          <button aria-expanded={panel === "contents"} onClick={toggle("contents")}>Contents</button>
-          {translations}
-          <button aria-expanded={panel === "display"} onClick={toggle("display")}>Display</button>
-        </nav>
-      </div>
-    </Sheet>
+      {panel === "contents" && <Drawer name="drawer" label="Contents" close={close}>
+        <PageJump now={page} last={book.pageCount} go={(p) => { close(); navigate(`/books/${book.id}/${p}`); }} />
+        <ContentsList toc={book.toc} here={topic.id} go={(id) => { close(); navigate(topicPath(book.id, id)); }} />
+      </Drawer>}
+      {panel === "search" && <Drawer name="find" label="Search this book" close={close}><InBookSearch bookId={book.id} autoFocus /></Drawer>}
+    </ReaderSheet>
   );
 }
 
@@ -192,22 +197,20 @@ function Title({ entry, head = false }: { entry: TocEntry; head?: boolean }) {
 }
 
 function Printed({ book, page }: { book: BookDetail; page: number }) {
-  return <div className="passage"><div className="block">{book.hasPdf ? <PrintedPage bookId={book.id} page={page} /> : <p className="mute">The text of page {page} could not be read.</p>}</div></div>;
+  return <div className="passage"><div className="block">{book.hasPdf ? <PrintedPage bookId={book.id} page={page} /> : <p className="second">The text of page {page} could not be read.</p>}</div></div>;
 }
 
 /** The end of a part: on to the rest of the topic, or to the next one. */
 function Onward({ book, topic, part, parts }: { book: BookDetail; topic: number; part: number; parts: number }) {
   const at = book.topics.indexOf(topic);
-  const name = (id: number | undefined) => book.toc.find((e) => e.id === id);
   const next = book.topics[at + 1], before = book.topics[at - 1];
-  const nextEntry = name(next);
   return (
-    <nav className="onward" aria-label="Topics">
-      {part < parts ? <Link className="next" to={topicPath(book.id, topic, part + 1)}><span className="red">Continue this topic</span><span>Part {part + 1} of {parts}</span></Link>
-        : next !== undefined && nextEntry ? <Link className="next" to={topicPath(book.id, next)}><span className="red">Next topic</span><Title entry={nextEntry} /></Link>
-          : <p className="next mute">The end of the book</p>}
-      {part > 1 ? <Link className="tap mute" to={topicPath(book.id, topic, part - 1)}>Back to part {part - 1}</Link>
-        : before !== undefined && <Link className="tap mute" to={topicPath(book.id, before)}>Previous topic</Link>}
+    <nav className="onward mono" aria-label="Topics">
+      {part > 1 ? <Link to={topicPath(book.id, topic, part - 1)}>← Previous part</Link>
+        : before !== undefined ? <Link to={topicPath(book.id, before)}>← Previous topic</Link> : <span />}
+      {part < parts ? <Link to={topicPath(book.id, topic, part + 1)}>Continue this topic →</Link>
+        : next !== undefined ? <Link to={topicPath(book.id, next)}>Next topic →</Link>
+          : <p>The end of the book</p>}
     </nav>
   );
 }

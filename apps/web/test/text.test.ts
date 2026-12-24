@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TocEntry } from "@almaktab/contracts";
-import { chapters, excerpt, isQuiet, pieces, plainTitle, sectionAt, splitReferences, titles, withoutBullet, withoutHarakat } from "../src/lib/text.ts";
+import { chapters, excerpt, isQuiet, pieces, plainTitle, sectionAt, splitReferences, titles, withoutBullet, withoutHarakat, asPhrase, phraseIn, titleMatches } from "../src/lib/text.ts";
 
 const none = { ur: null, ar: null, roman: null };
 const join = (e: ReturnType<typeof excerpt>) => e.pieces.map((p) => (p.hit ? `[${p.text}]` : p.text)).join("");
@@ -84,4 +84,17 @@ test("contents are grouped by chapter at any depth", () => {
   assert.deepEqual(chapters(toc).map((c) => [c.entry.id, c.sections.map((s) => [s.entry.id, s.depth])]), [[1, []], [2, [[3, 1], [4, 2]]], [5, []]]);
   assert.equal(sectionAt(toc, 10)?.id, 4);
   assert.equal(sectionAt(toc, 1), null);
+});
+
+test("a title is found in any script, whatever the accents and letter forms", () => {
+  const title = { ur: "عظمتِ توحید", ar: null, roman: "Azmat-e-Tawheed" };
+  for (const typed of ["توحيد", "عظمت", "tawheed", "azmat e taw", "TAWHEED ", ""]) assert.ok(titleMatches(title, "", typed), typed);
+  assert.ok(titleMatches({ ur: "سوالاتِ عائشہ", ar: null, roman: "Sawalaat-e-’Aaishah" }, "", "aaishah"));
+  assert.ok(!titleMatches(title, "", "tawheed usool"));
+});
+
+test("a phrase goes to the search in quotation marks, and comes back without", () => {
+  assert.equal(asPhrase(' انما "الاعمال '), '"انما  الاعمال"');
+  assert.equal(phraseIn('"انما الاعمال"'), "انما الاعمال");
+  assert.equal(phraseIn("انما الاعمال"), null);
 });

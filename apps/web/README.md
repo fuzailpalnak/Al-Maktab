@@ -21,18 +21,24 @@ docker compose up -d --build web # as deployed: http://localhost:3000
 
 ## Design rules
 
-- **One line.** The alif of المكتب becomes the ruled line on every screen. Text stands left of it; what
-  belongs beside the text, such as footnotes, stands in the margin, right of it.
-- **One topic to a page.** A topic opens with its title over a rule that meets the line. A long one is divided
-  into parts, between passages. The printed page is only named, for quoting.
-- **Arabic first.** Only the Arabic shows until the reader switches on Urdu, Roman or both. A translation is
-  smaller, grey, named, and ruled on the side it is read from. A passage printed without Arabic always shows.
-- **References run on after their text**, small and grey. **Footnotes** are always open, beside their paragraph;
-  on a phone under it.
+Classical print: ink on paper, square corners, visible rules. The tokens are at the top of `src/styles.css`.
+
+- **One spine.** A single hairline runs down every screen. Text stands left of it; what belongs beside the text,
+  such as page numbers, particulars and footnotes, right of it. Browsing is 1120px wide, split 70/30; the reader
+  1280px: rail, text, footnotes. Below 1024px there is one column, with the spine at its right edge.
+- **The scripts come first.** Never `letter-spacing`, justified text, drop caps or clipped overflow on Arabic or
+  Urdu. Line height: Urdu 2.25–2.45, Arabic 2.0–2.15. Mark such text with `lang`; the styles hang on it.
+- **Rubric red** means only: read this far, this row, this footnote, this link. Everything else is ink and paper.
+- **One topic to a page.** A long one is divided into parts, between passages. Printed page
+  numbers do not interrupt the text; the top of a topic names its pages, for quoting.
+- **Arabic first.** Urdu and Roman are switched on in the rail, either or both. A translation is smaller, grey,
+  named, and ruled on the side it is read from. A passage printed without Arabic always shows.
+- **Footnotes** are open, beside their paragraph; in one column under it, in a drawer that can be closed. Pointing
+  at a marker lights its note and the spine between them, and the other way round.
+- **Verses** are indented and ruled; the line that introduces a quotation stands close to it; references are small.
 - **Every Arabic word is a way in.** Clicking it says how often it stands in all books, and leads to the search.
-- **Red** means only: you are here, this is what you searched for, a footnote, or a way on.
-- Two typefaces (Amiri; Noto Nastaliq Urdu for Urdu). No cards, shadows, rounded corners or icons.
-- One primary action per screen. Motion only explains a change.
+- Faces: Amiri and Noto Nastaliq Urdu (bundled); Playfair Display, Lora, Inter and JetBrains Mono for Latin
+  (Google Fonts). Icons: Lucide. No shadows, no rounded corners. Motion only explains a change.
 
 ## Good to know
 
@@ -41,6 +47,8 @@ docker compose up -d --build web # as deployed: http://localhost:3000
 - The API says which sections are topics (`topics` of a book). A chapter that is only a title opens with its
   first topic. A page whose text could not be read shows the printed page instead; pdf.js loads only then.
 - `src/lib/passages.ts` holds the rules that group blocks into passages and passages into parts. With both
-  translations on, every block of a book is shown; `test/passages.test.ts` covers the odd cases.
+  translations on, every block of a book is shown, except the page numbers printed at the foot of its pages; `test/passages.test.ts` covers the odd cases.
+- The reading themes (paper, sepia, night ink) apply only in the reader; `public/theme.js` sets them before the first paint.
+- `/` goes to the search field of a screen; in the reader `/` and Ctrl/⌘F search the book, and a second Ctrl/⌘F is the browser's own.
 - Footnotes are CSS floats in the margin, so those that would collide move down by themselves.
 - Titles come from `almaktab books <id> --title-ur … --title-roman …`; without them the file's name shows.

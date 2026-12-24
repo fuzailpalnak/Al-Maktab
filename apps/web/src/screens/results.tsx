@@ -2,11 +2,11 @@ import type { SearchHit, SearchResult } from "@almaktab/contracts";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { getSearch, paths, useGet } from "../api.ts";
-import { Sheet } from "../components/frame.tsx";
+import { Named, Sheet } from "../components/frame.tsx";
 import { Failed, Message } from "../components/messages.tsx";
 import { SearchField } from "../components/search-field.tsx";
 import { topicPath } from "../lib/progress.ts";
-import { count, excerpt, plainTitle, splitReferences } from "../lib/text.ts";
+import { count, excerpt, phraseIn, plainTitle, splitReferences } from "../lib/text.ts";
 
 export function ResultsScreen() {
   const [params, setParams] = useSearchParams();
@@ -31,10 +31,10 @@ export function ResultsScreen() {
         {data && data.total > 0 && (
           <>
             <div className="row"><div className="main"><div className="found">
-              <h1 style={{ fontSize: "inherit" }}>
+              <h1 className="mono">
                 {data.totalIsMinimum ? "More than " : ""}{count(data.total, "passage")} in{" "}
                 {books.length > 1
-                  ? <button className="tap under" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>{chosen ? plainTitle(chosen.title, chosen.name) : count(books.length, "book")}</button>
+                  ? <button className="link" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>{chosen ? plainTitle(chosen.title, chosen.name) : count(books.length, "book")}</button>
                   : books[0] && plainTitle(books[0].title, books[0].name)}
               </h1>
               {choosing && <ul>
@@ -52,8 +52,9 @@ export function ResultsScreen() {
 
 const Nothing = ({ q }: { q: string }) => (
   <Message>{/\p{Script=Arabic}/u.test(q)
-    ? <p>No passage has all of these words. Try fewer words, or another form of the word.</p>
-    : <p>Search reads the Arabic text, so type in Arabic letters, for example <Link className="under" to="/search?q=الوقت" lang="ar">الوقت</Link>.</p>}
+    ? <p>{phraseIn(q) ? "No passage has exactly these words in this order. Try All books, which takes them in any order." : "No Arabic passage has all of these words. Try fewer words, or another form of the word."}</p>
+    : <p>Search reads the Arabic text, so type in Arabic letters, for example <Link className="link" to="/search?q=الوقت" lang="ar">الوقت</Link>.</p>}
+    <Link className="link" to={`/books?${new URLSearchParams({ q: phraseIn(q) ?? q })}`}>Look for it in the titles</Link>
   </Message>
 );
 
@@ -76,12 +77,12 @@ function Hits({ q, bookId, first }: { q: string; bookId: number | null; first: S
   };
   return (
     <>
-      <ol className="hits" style={{ margin: 0, paddingInline: 0, listStyle: "none" }}>
+      <ol className="lines">
         {[first, ...more].flatMap((r) => r.hits).map((h) => <li key={`${h.book.id}-${h.kind}-${h.blockIds[0]}`}><Hit hit={h} /></li>)}
       </ol>
       {cursor && <Message>
         {state === "failed" && <p>The next passages did not load.</p>}
-        <button className="under" disabled={state === "loading"} onClick={load}>{state === "loading" ? "Loading" : state === "failed" ? "Try again" : "More passages"}</button>
+        <button className="link" disabled={state === "loading"} onClick={load}>{state === "loading" ? "Loading" : state === "failed" ? "Try again" : "More passages"}</button>
       </Message>}
     </>
   );
@@ -94,15 +95,15 @@ function Hit({ hit }: { hit: SearchHit }) {
   const cut = excerpt(body, hit.highlights.filter((h) => h.end <= body.length), whole ? Infinity : LIMIT);
   const page = hit.pages[0] ?? 1;
   return (
-    <article className="row hit">
+    <article className="row line hit">
       <div className="main">
         <p lang="ar" dir="rtl">{cut.cutBefore && "… "}{cut.pieces.map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : p.text))}{cut.cutAfter && " …"}</p>
-        {(cut.cutBefore || cut.cutAfter) && <div dir="rtl"><button className="tap under mute" lang="en" onClick={() => setWhole(true)}>Whole passage</button></div>}
+        {(cut.cutBefore || cut.cutAfter) && <div dir="rtl"><button className="link more" lang="en" onClick={() => setWhole(true)}>Whole passage</button></div>}
       </div>
       <div className="margin">
         <Link to={`${topicPath(hit.book.id, hit.section?.id ?? 0)}#b${hit.blockIds[0]}`} state={{ search: true }}>
-          <b>{plainTitle(hit.book.title, hit.book.name)}</b>
-          <span>Page {page}{hit.kind === "footnote" && `, footnote${hit.label ? ` ${hit.label}` : ""}`}</span>
+          <Named title={hit.book.title} name={hit.book.name} />
+          <span className="mono">Page {page}{hit.kind === "footnote" && `, footnote${hit.label ? ` ${hit.label}` : ""}`}</span>
         </Link>
         {references.slice(0, 3).map((r) => <span key={r} lang="ar" dir="rtl">{r}</span>)}
       </div>

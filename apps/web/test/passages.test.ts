@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Block, Footnote } from "@almaktab/contracts";
-import { introduces, layers, layOut, paragraphs, partOf, partOfPage, passages, referencesFrom, searchable, withReferences } from "../src/lib/passages.ts";
+import { introduces, isVerse, layers, layOut, paragraphs, partOf, partOfPage, passages, referencesFrom, searchable, withReferences } from "../src/lib/passages.ts";
 
 let id = 0;
 const block = (lang: string, text = lang, more: Partial<Block> = {}) =>
@@ -88,4 +88,28 @@ test("a reference and the lines of one sentence run on; sentences, lists and Urd
 test("only words can be looked up", () => {
   assert.equal(searchable("«الْمَوْتَ،"), "الموت");
   for (const none of ["ﷺ", "و", "42", ":", "Allah"]) assert.equal(searchable(none), null);
+});
+
+test("a verse alone is told from a verse in a sentence", () => {
+  const verse = (text: string) => {
+    const start = text.indexOf("﴿"), end = text.indexOf("﴾") + 1;
+    return isVerse({ blocks: [block("ar", text, { quranSpans: [{ start, end }] })] });
+  };
+  assert.ok(verse("﴿قُولُوا قَوْلًا سَدِيداً﴾"));
+  assert.ok(verse("﴿قُولُوا قَوْلًا سَدِيداً﴾ [الأحزاب: 70]."));
+  assert.ok(!verse("كَمَا قَالَ تَعَالَى: ﴿قُولُوا قَوْلًا سَدِيداً﴾"));
+  assert.ok(!isVerse({ blocks: [block("ar", "[الأحزاب: 70]")] }));
+  const text = "فَأَقِمْ وَجْهَكَ لِلدِّينِ [الروم: 30]", start = text.indexOf("[") + 1;
+  const bare = { blocks: [block("ar", text, { quranRefs: [{ start, end: text.length - 1, surah: 30, ayahFrom: 30, ayahTo: 30 }] })] };
+  const after = (text: string) => isVerse(bare, { blocks: [block("ar", text)] });
+  assert.ok(after("قال تَعَالَى:"), "printed without its brackets");
+  assert.ok(!after("قال ابن كثير:"));
+  assert.ok(!isVerse(bare));
+});
+
+test("a page number printed in the text is left out; other numbers and signs stay", () => {
+  const blocks = [block("ar", "نص."), block("und", "8"), block("ar", "نص.", { page: 2, pageEnd: 2 }), block("und", "* * *"), block("ar", "8"), block("und", "8", { kind: "list_item" })];
+  const laid = layOut({ id: 1, blocks, footnotes: [], lostPages: [] });
+  const shown = laid.parts.flat().flatMap((i) => (i.lost ? [] : i.unit.blocks));
+  assert.deepEqual(shown, blocks.filter((b) => b !== blocks[1]));
 });

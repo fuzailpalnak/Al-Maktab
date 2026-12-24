@@ -1,9 +1,10 @@
 import { Link } from "react-router";
-import { useBooks } from "../api.ts";
-import { Sheet, Wordmark } from "../components/frame.tsx";
+import { useBook, useBooks } from "../api.ts";
+import { Named, Sheet, Wordmark } from "../components/frame.tsx";
 import { SearchField } from "../components/search-field.tsx";
-import { placeIn, placePath, progress } from "../lib/progress.ts";
-import { count, titles } from "../lib/text.ts";
+import { placeIn, placePath, progress, type Place } from "../lib/progress.ts";
+import { count, sectionAt, titles } from "../lib/text.ts";
+import type { Book } from "@almaktab/contracts";
 
 const canType = matchMedia("(hover: hover)").matches; // on a phone, focus would open the keyboard
 
@@ -12,31 +13,37 @@ export function HomeScreen() {
   const read = progress.use();
   const book = books?.find((b) => b.id === read.last);
   const place = book && placeIn(read, book.id);
-  const title = book && titles(book.title, book.name);
   return (
-    <Sheet name="home" at="search" mark={false}>
+    <Sheet name="home" at="search">
       <main>
-        <h1 className="hidden">Al-Maktab</h1>
-        <div className="row title">
-          <div className="main"><Wordmark /></div>
-          <p className="margin desk" aria-hidden="true">Al-Maktab</p>
-        </div>
-        <div className="row search">
-          <div className="main"><SearchField autoFocus={canType} /></div>
-          <p className="margin">{books ? `Arabic text of all ${count(books.length, "book")}` : "\u00A0"}</p>
-        </div>
-        {place && (
-          <div className="row resume">
-            <div className="main">
-              <Link to={placePath(book.id, place)}>
-                {title?.script ? <span lang={title.script.lang} dir="rtl">{title.script.text}</span> : <span>{title?.roman}</span>}
-                <span>Continue reading</span>
-              </Link>
-            </div>
-            <p className="number red"><span className="desk">Page </span>{place.page}</p>
+        <div className="row hero">
+          <h1 className="main"><Wordmark /></h1>
+          <div className="margin">
+            <p className="display">Al-Maktab</p>
+            <p className="second">{books ? `Full text of ${count(books.length, "book")} · Urdu & Arabic` : "\u00A0"}</p>
           </div>
-        )}
+        </div>
+        <div className="row"><div className="main"><SearchField autoFocus={canType} /></div></div>
+        {book && place && <Resume book={book} place={place} />}
       </main>
     </Sheet>
+  );
+}
+
+function Resume({ book, place }: { book: Book; place: Place }) {
+  const { data } = useBook(book.id); // for the topic's name
+  const topic = data && (data.toc.find((e) => e.id === place.topic) ?? sectionAt(data.toc, place.page));
+  const { script, roman } = titles(book.title, book.name);
+  const part = Math.round((place.page / book.pageCount) * 100);
+  return (
+    <Link className="row line resume here" to={placePath(book.id, place)}>
+      <span className="main">
+        {script ? <span className="name" lang={script.lang} dir="rtl">{script.text}</span> : <span className="name" lang="ur-Latn">{roman}</span>}
+        <span className="topic-name">{topic ? <Named title={{ ...topic.title, roman: topic.title.ur || topic.title.ar ? null : topic.title.roman }} /> : "\u00A0"}</span>
+        <span className="track" aria-hidden="true"><span style={{ width: `${part}%` }} /></span>
+        <span className="mono cue">Continue reading →</span>
+      </span>
+      <span className="margin mono">Page {place.page} of {book.pageCount} · {part}%</span>
+    </Link>
   );
 }

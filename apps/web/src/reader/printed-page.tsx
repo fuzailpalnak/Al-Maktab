@@ -54,7 +54,7 @@ export function PrintedPage({ bookId, page }: { bookId: number; page: number }) 
   return (
     <div className="printed" ref={box} style={state === "drawn" ? undefined : { aspectRatio: "1 / 1.414" }}>
       <canvas ref={canvas} role="img" aria-label={`Page ${page} as printed`} hidden={state === "failed"} />
-      {state === "failed" && <p>The printed page did not load. <button className="under" onClick={() => { setState("waiting"); setAttempt(attempt + 1); }}>Try again</button></p>}
+      {state === "failed" && <p>The printed page did not load. <button className="link" onClick={() => { setState("waiting"); setAttempt(attempt + 1); }}>Try again</button></p>}
     </div>
   );
 }

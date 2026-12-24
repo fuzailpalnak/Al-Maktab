@@ -21,6 +21,19 @@ export function plainTitle(title: Title, name = ""): string {
   return roman ?? script?.text ?? "";
 }
 
+/** Letters as a title is looked for: without case, harakat, accents and apostrophes; ی ي ى, ک ك, ہ ه ة and the alifs alike. */
+const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+  .replace(/[يىے]/g, "ی").replace(/ك/g, "ک").replace(/[ةهۃھ]/g, "ہ").replace(/ٱ/g, "ا").replace(/['’‘ʼ`]/g, "");
+/** Whether a title, in any of its scripts, has every word that was typed. */
+export function titleMatches(title: Title, name: string, typed: string): boolean {
+  const all = plain([title.ur, title.ar, title.roman, name].filter(Boolean).join(" "));
+  return plain(typed).split(/[\s-]+/).every((word) => all.includes(word));
+}
+
+/** A search for exactly these words, as the API takes it, and back. */
+export const asPhrase = (words: string) => `"${words.replace(/["“”«»]/g, " ").trim()}"`;
+export const phraseIn = (q: string) => /^"([^"]+)"$/.exec(q)?.[1] ?? null;
+
 /** A line that only introduces what follows, or only says where it is from. */
 export const isQuiet = (text: string) => text.length < 60 && (/:\s*$/.test(text) || /^\s*[[(]/.test(text));
 

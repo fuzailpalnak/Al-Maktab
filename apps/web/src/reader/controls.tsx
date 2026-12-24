@@ -1,33 +1,52 @@
 import type { TocEntry } from "@almaktab/contracts";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Shown } from "../lib/passages.ts";
-import { isDark, settings, TRANSLATIONS } from "../lib/settings.ts";
+import { settings, THEMES, themeOf, TRANSLATIONS } from "../lib/settings.ts";
 import { titles } from "../lib/text.ts";
 
-export const Switch = ({ on, off = false, onClick, lang, children }: { on: boolean; off?: boolean; onClick: () => void; lang?: string; children: string }) =>
-  <button className="switch" lang={lang} aria-pressed={on} disabled={off} onClick={onClick}>{children}</button>;
+export const Toggle = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: string }) =>
+  <button className="toggle" role="switch" aria-checked={on} onClick={onClick}><span>{children}</span><span className="mono" aria-hidden="true">{on ? "On" : "Off"}</span></button>;
 
-/** What stands under the Arabic. One the topic does not have cannot be chosen. */
+/** What stands under the Arabic: either, both or neither. One the topic does not have cannot be chosen. */
 export function Translations(there: Shown) {
   const s = settings.use();
-  return <div className="stack" role="group" aria-label="Translation">{TRANSLATIONS.map(([key, name, lang]) =>
-    <Switch key={key} lang={lang} on={s[key]} off={!there[key]} onClick={() => settings.set({ [key]: !s[key] })}>{name}</Switch>)}</div>;
+  return <div className="segments" role="group" aria-label="Translation">{TRANSLATIONS.map(([key, name, lang]) =>
+    <button key={key} lang={lang === "ur" ? lang : undefined} aria-pressed={s[key]} disabled={!there[key]} title={there[key] ? undefined : "Not printed for this topic"}
+      onClick={() => settings.set({ [key]: !s[key] })}>{name}</button>)}</div>;
 }
 
 export function Display({ children }: { children?: ReactNode }) {
   const s = settings.use();
-  const dark = isDark(s.theme);
+  const theme = themeOf(s.theme);
   const size = (by: number) => settings.set({ size: Math.round(Math.min(1.6, Math.max(0.7, s.size + by)) * 10) / 10 });
   return (
-    <div className="stack">
-      <Switch on={s.harakat} onClick={() => settings.set({ harakat: !s.harakat })}>Harakat</Switch>
-      <Switch on={dark} onClick={() => settings.set({ theme: dark ? "light" : "dark" })}>Night</Switch>
+    <>
+      <div className="segments" role="group" aria-label="Theme">{THEMES.map(([key, name]) =>
+        <button key={key} aria-pressed={theme === key} onClick={() => settings.set({ theme: key })}>{name}</button>)}</div>
+      <div className="setting"><span>Text size</span><div className="segments">
+        <button aria-label="Smaller text" disabled={s.size <= 0.7} onClick={() => size(-0.1)}>A-</button>
+        <button aria-label="Larger text" disabled={s.size >= 1.6} onClick={() => size(0.1)}>A+</button>
+      </div></div>
+      <div className="setting"><span>Line spacing</span><div className="segments" role="group" aria-label="Line spacing">{["Close", "Normal", "Open"].map((name, i) =>
+        <button key={name} aria-pressed={s.leading === i} onClick={() => settings.set({ leading: i })}>{name}</button>)}</div></div>
+      <Toggle on={s.harakat} onClick={() => settings.set({ harakat: !s.harakat })}>Harakat</Toggle>
       {children}
-      <div className="sizes">
-        <button aria-label="Smaller text" onClick={() => size(-0.1)}>A</button>
-        <button aria-label="Larger text" onClick={() => size(0.1)}>A</button>
+    </>
+  );
+}
+
+/** Slides over the page from the side of the rail. The browser's own dialog keeps the focus inside and closes on Escape. */
+export function Drawer({ name, label, close, children }: { name: string; label: string; close: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => { if (!box.current!.open) box.current!.showModal(); }, []);
+  return (
+    <dialog className={name} ref={box} aria-label={label} onClose={close} onClick={(e) => { if (e.target === box.current) close(); }}>
+      <div data-scrolls>
+        <header><h2 className="mono">{label}</h2><button className="icon" aria-label="Close" onClick={close}><X size={18} strokeWidth={1.5} /></button></header>
+        {children}
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -39,8 +58,8 @@ export function PageJump({ now, last, go }: { now: number; last: number; go: (pa
     setTyped(null);
   };
   return (
-    <form className="jump" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <label className="jump">Printed page <input inputMode="numeric" autoComplete="off" maxLength={5} value={typed ?? now}
+    <form className="jump mono" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <label>Printed page <input inputMode="numeric" autoComplete="off" maxLength={5} value={typed ?? now}
         onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value.replace(/\D/g, ""))} onBlur={() => setTyped(null)} /></label>
       of {last}
     </form>
@@ -54,13 +73,13 @@ export function ContentsList({ toc, here, go }: { toc: TocEntry[]; here: number;
     const item = current.current, list = item?.closest<HTMLElement>("[data-scrolls]");
     if (item && list) list.scrollTop = item.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 3;
   }, []);
-  if (toc.length === 0) return <p className="mute">This book has no contents.</p>;
+  if (toc.length === 0) return <p className="second">This book has no contents.</p>;
   return (
-    <ul className="lines">{toc.map((e) => {
+    <ul className="contents">{toc.map((e) => {
       const { script, roman } = titles(e.title);
       return (
         <li key={e.id}><button ref={e.id === here ? current : undefined} aria-current={e.id === here || undefined} onClick={() => go(e.id)}>
-          <span>{e.page}</span>
+          <span className="mono">{e.page}</span>
           {script ? <span lang={script.lang} dir="rtl" style={{ paddingRight: e.parentId ? 18 : 0 }}>{script.text}</span> : <span lang="ur-Latn">{roman}</span>}
         </button></li>
       );

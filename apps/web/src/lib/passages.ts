@@ -1,7 +1,7 @@
 /**
  * The books print a passage up to three times in a row: Arabic, Urdu, Roman. These rules put the
- * copies together again and lay a topic out in parts. Nothing is dropped: with both translations
- * switched on, every block and every footnote is shown.
+ * copies together again and lay a topic out in parts. Nothing but printed page numbers is dropped: with
+ * both translations switched on, every other block and every footnote is shown.
  */
 import type { Block, Footnote, Topic } from "@almaktab/contracts";
 import { isQuiet, withoutHarakat } from "./text.ts";
@@ -76,8 +76,11 @@ export interface Laid {
 /** About this many letters of a passage's first language make one part: some two screens. */
 const PART = 1000;
 
+/** The number printed at the foot of a page, stored as a line of text. The top of a topic says which pages it is on. */
+const isPageNumber = (b: Block) => b.kind === "paragraph" && b.lang === "und" && /^\s*\d+\s*$/.test(b.text);
+
 export function layOut(topic: Pick<Topic, "id" | "blocks" | "footnotes" | "lostPages">): Laid {
-  const { blocks } = topic;
+  const blocks = topic.blocks.filter((b) => !isPageNumber(b));
   let from = 0;
   const heads: { title: Block; roman: Block | null }[] = [];
   while (blocks[from]?.kind === "heading") {
@@ -167,8 +170,28 @@ export function paragraphs(blocks: Block[]): Paragraph[] {
   return out;
 }
 
-/** A line that introduces the text after it. */
-export const introduces = (p: Paragraph) => p.blocks.length === 1 && isQuiet(p.blocks[0]!.text);
+/** A short line that only introduces the text after it, or only says where it is from. */
+export const quiet = (p: Paragraph) => p.blocks.length === 1 && isQuiet(p.blocks[0]!.text);
+/** قال تعالى: and the like. It belongs to what follows. */
+export const introduces = (p: Paragraph) => quiet(p) && /:\s*$/.test(p.blocks[0]!.text);
+
+const HIS_WORDS = /تعالى|عز وجل|سبحانه|قال الله/;
+/**
+ * A paragraph that is a Quran verse and nothing else, apart from its reference. Some are printed without
+ * ﴿ ﴾: those are told by the line `before` them, قال تعالى:, together with a reference to the Quran at the end.
+ */
+export function isVerse({ blocks }: Paragraph, before?: Paragraph): boolean {
+  if (before && blocks.every((b) => b.lang === "ar") && introduces(before) && HIS_WORDS.test(withoutHarakat(before.blocks[0]!.text))) {
+    const last = blocks.at(-1)!, from = referencesFrom(last);
+    if (last.quranRefs.some((r) => r.start >= from)) return true;
+  }
+  const own = blocks.filter((b) => referencesFrom(b) > 0);
+  return own.length > 0 && own.every((b) => {
+    const words = b.text.slice(0, referencesFrom(b)).replace(/[\s.۔،]/g, "").length;
+    const quoted = b.quranSpans.reduce((sum, s) => sum + b.text.slice(s.start, s.end).replace(/[\s.۔،]/g, "").length, 0);
+    return quoted > 0 && quoted >= words * 0.95;
+  });
+}
 
 /** Text with its bracketed references apart: [خ: الصلاة: 373 - م: 556]. */
 export const withReferences = (text: string) =>

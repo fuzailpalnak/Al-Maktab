@@ -8,12 +8,12 @@ export const Message = ({ children }: { children: ReactNode }) => (
 );
 
 export const Failed = ({ what, retry }: { what: string; retry: () => void }) => (
-  <Message><p>{what} did not load. Check your connection.</p><button className="under" onClick={retry}>Try again</button></Message>
+  <Message><p>{what} did not load. Check your connection.</p><button className="link" onClick={retry}>Try again</button></Message>
 );
 
 export const NotFound = ({ what = "This page" }: { what?: string }) => (
   <Sheet name="missing" title="Not found">
-    <Message><p>{what} does not exist.</p><Link className="tap under" to="/books">See all books</Link></Message>
+    <Message><p>{what} does not exist.</p><Link className="link" to="/books">See all books</Link></Message>
   </Sheet>
 );
 

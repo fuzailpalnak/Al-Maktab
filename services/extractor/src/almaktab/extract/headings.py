@@ -6,12 +6,14 @@ books tag some titles and miss others. On paper the titles are plain to see: the
 set larger than the book's Urdu text, and a book sets all titles of one rank alike.
 
 Rules, in terms of a block's dominant font, size and colour:
-  * a title is short, and set in a Nastaleeq font clearly larger than the Urdu body text; or in
-    an Arabic font of at least body size in a colour the body does not use;
+  * a title is short, and set in a Nastaleeq font clearly larger than the Urdu body text, or of
+    body size but numbered and in a colour the body does not use; or in an Arabic font of at
+    least body size in such a colour;
   * its style occurs more than once, or it is numbered or bulleted: a book's opening verse is
     large too, but there is only one;
   * covers (the first page, and pages repeating a line of it) carry no section titles;
-  * a tagged heading whose style is mostly used for ordinary text is ordinary text.
+  * a tagged heading whose style is mostly used for ordinary text is ordinary text, and so is one set
+    like most of the book's Arabic (one book tags every line of its hadiths), or on the cover.
 Levels follow size, a bulleted title ranking below a plain one of about its size, and one printed
 on a coloured band above it.
 """
@@ -145,13 +147,20 @@ def mark_headings(blocks: list[Block], styles: dict[int, Style]) -> dict[str, in
             body_size = everything.most_common(1)[0][0] if everything else 0.0
     arabic_size, arabic_color = arabic.most_common(1)[0][0] if arabic else (0.0, 0)
 
+    colors: Counter[int] = Counter()
+    for b in texts:
+        if styles[id(b)].script != "other" and b.page_start not in covers:
+            colors[styles[id(b)].color] += len(b.text)
+    body_colors = {c for c, n in colors.items() if n >= 0.2 * colors.total()}
+
     def looks_like_title(b: Block, s: Style) -> bool:
         if len(b.text) > MAX_CHARS or s.lines > MAX_LINES or b.page_start in covers:
             return False
         if not any(c.isalpha() for c in b.text) or re.fullmatch(r"\(.*\)", b.text):
             return False  # an ornament, or the subtitle of the title above
         if s.script == "urdu":
-            return s.size >= LARGER * body_size
+            return s.size >= LARGER * body_size or (
+                s.color not in body_colors and s.size >= 0.95 * body_size and bool(_NUMBER.match(b.text)))
         return s.script == "arabic" and s.color != arabic_color and s.size >= arabic_size
 
     likely = [b for b in texts if looks_like_title(b, styles[id(b)])]
@@ -176,7 +185,8 @@ def mark_headings(blocks: list[Block], styles: dict[int, Style]) -> dict[str, in
         s = styles.get(id(b))
         if id(b) in titles or s is None:
             continue
-        if ordinary[(s.font, s.size)] > as_heading[(s.font, s.size)]:
+        quoted = s.script == "arabic" and (s.size, s.color) == (arabic_size, arabic_color)
+        if ordinary[(s.font, s.size)] > as_heading[(s.font, s.size)] or titles and (quoted or b.page_start in covers):
             b.kind, b.level = "paragraph", None
             demoted += 1
     promoted = 0

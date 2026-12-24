@@ -74,6 +74,16 @@ def _fold_presentation(m: re.Match) -> str:
     return ch if ch in _KEEP_PRESENTATION else unicodedata.normalize("NFKC", ch)
 
 
+def letter_forms(s: str) -> str:
+    """The letters behind presentation forms (ﲔ is ين, ﻨ is ن): some producers' ToUnicode names the
+    drawn form. Signs that mean something as one character (ﷺ ﴾) stay."""
+    if not _PRESENTATION.search(s):
+        return s
+    # ﷲ stays too: whether it includes the alef drawn before it is settled where the line is read.
+    return _PRESENTATION.sub(
+        lambda m: m[0] if m[0] == "\ufdf2" else _fold_presentation(m).strip() or m[0], s).replace("\u0640", "")
+
+
 def to_display(s: str) -> str:
     s = _PRESENTATION.sub(_fold_presentation, s)
     s = s.replace("\u00a0", " ")

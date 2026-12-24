@@ -15,6 +15,8 @@ one, draw it from the embedded font and read it, or put the complete font in the
 from __future__ import annotations
 
 OUTLINES: dict[str, str] = {
+    # Alvi Nastaleeq: a second comma (glyph 268), without a character in any subset seen
+    "38b5df105296": "،",
     # KFGQPC Uthman Taha Naskh Bold, 637 glyphs (the number is the glyph id in that build)
     "16b8a34bef4e": "لله",  # 175
     "ef88ae68042b": "تج",  # 289

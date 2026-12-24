@@ -18,10 +18,12 @@ from .completeness import check_pages, file_dropped_text
 from .fonts import FontRegistry
 from .glyphs import Chain, Node, page_glyphs
 from .headings import MAX_CHARS, join_wrapped_titles, mark_headings, on_band, section_title, style_of
-from .layout import block_direction, build_lines, mirror_unmapped, to_logical, visual_units
+from .layout import block_direction, build_lines, has_direction, mirror_unmapped, to_logical, visual_units
 from .ledger import Ledger
 from .model import Annotation, Block, Document, Glyph, PageBox, Section
 from .order import misfiled_in_notes, reading_order
+from .paragraphs import join_wrapped_lines, split_lines
+from .pictures import Tree
 from .structure import check_structure, structure_reasons
 from .symbols import without_symbols
 from .text import detect_lang, is_mark, to_display
@@ -119,7 +121,7 @@ def _assemble(
             for g in removed:
                 acct[(page, "invisible")] += 1
                 filed.add(id(g))
-            mirror_unmapped(units)
+            mirror_unmapped(units, fonts.shape_char, rtl)
             owners = mark_owners(units, fonts)
             for run, script in verification_runs(units, fonts):
                 if script == "rtl":
@@ -183,7 +185,7 @@ def _assemble(
         pos += len(piece)
     if sup_start is not None:
         annotations.append(Annotation("footnote_ref", sup_start, pos, {"label": sup_text}))
-    text = "".join(text_parts)
+    text = _same_digits("".join(text_parts))
     annotations = _whole_markers(text, annotations)
     lead = len(text) - len(text.lstrip())
     text = text.strip()
@@ -192,6 +194,17 @@ def _assemble(
         a.end = min(a.end - lead, len(text))
     annotations = [a for a in annotations if a.start >= 0 and a.end > a.start]
     return text, annotations, words, acct
+
+
+def _same_digits(text: str) -> str:
+    """One script of digits within a number: a zero typed in Latin prints as Urdu's in the same font,
+    ۱0 for ۱۰. The number's first digit decides. And ۱ typed for the alef of الله, which looks the same."""
+    def unify(m: re.Match) -> str:
+        zero = ord(m.group()[0]) - unicodedata.digit(m.group()[0])
+        return "".join(chr(zero + unicodedata.digit(c)) for c in m.group())
+
+    text = re.sub(r"[0-9٠-٩۰-۹]{2,}", unify, text)
+    return re.sub(r"(?<!\w)[1١۱](?=لل[هہ](?!\w))", "ا", text)
 
 
 def _whole_markers(text: str, refs: list[Annotation]) -> list[Annotation]:
@@ -281,18 +294,25 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
         counters["structure_unusable"] = 1
 
     if not tagged:
-        for key in join_wrapped_titles(grouped, fonts):
+        split_lines(grouped, meta, fonts)
+        for key in join_wrapped_lines(grouped, fonts) | join_wrapped_titles(grouped, fonts):
             del meta[key]
     blocks: list[Block] = []
     styles: dict[int, object] = {}
     words: Counter = Counter()
     block_acct: dict[int, Counter] = {}
+    block_words: dict[int, Counter] = {}
     fills: dict[int, list[tuple[float, float, float, float]]] = {}
     list_of = {k: _list_path(m[2]) for k, m in meta.items() if m[0] == "list_item"}
+    last: tuple[int, bool] | None = None  # page and direction of the block before
     for key in reading_order(grouped, {k: m[0] for k, m in meta.items()}, list_of):
         glyphs = grouped[key]
         kind, node, chain, depth = meta[key]
         rtl = block_direction(glyphs) == "rtl"
+        if has_direction(glyphs):
+            last = (glyphs[0].page, rtl)
+        elif not tagged and last is not None and last[0] == glyphs[0].page:
+            rtl = last[1]  # digits and brackets alone read as the text they follow
         text, ann, w, acct = _assemble(glyphs, rtl, fonts)
         words += w
         for (page, bucket), n in acct.items():
@@ -301,7 +321,8 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
             continue
         label = None
         if kind == "footnote":
-            label, text, ann = _split_label(text, ann)
+            first = min((g for g in glyphs if g.text.strip()), key=lambda g: g.seq)
+            label, text, ann = _split_label(text, ann, first.text.isdigit())
         boxes = _boxes(glyphs)
         verified, total = _verified(w)
         block = Block(
@@ -313,6 +334,7 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
             annotations=ann + find_quran(text), verified_words=verified, total_words=total,
         )
         block_acct[id(block)] = acct
+        block_words[id(block)] = w
         if (style := style_of(glyphs, fonts)) is not None:
             styles[id(block)] = style
             if style.script == "urdu" and block.lang == "ar":
@@ -331,6 +353,7 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
         for b in blocks:
             if id(b) not in kept_ids and id(b) in block_acct:
                 ledger.move(block_acct[id(b)], "furniture")
+                words.subtract(block_words.get(id(b), {}))  # a page number is not text to verify
         blocks = kept
         counters["furniture_blocks"] = removed
     for b in blocks:
@@ -364,7 +387,7 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
         "heading_tags_ignored": headings["demoted"],
         "glyphs_repaired_from_font": counters["repaired"],
         "letters_recomposed_from_dots": counters["recomposed"],
-        **{k: v for k, v in counters.items() if k in ("structure_unusable", "misfiled_in_footnotes", "furniture_blocks")},
+        **{k: v for k, v in counters.items() if k in ("structure_unusable", "misfiled_in_footnotes", "furniture_blocks", "picture_words")},
         **accounting,
         **completeness,
         "structure": check_structure(blocks, len(doc), bookmarks),
@@ -405,9 +428,10 @@ def _collect(doc: pymupdf.Document, tagged: bool, fonts: FontRegistry, ledger: L
     grouped: dict[tuple, list[Glyph]] = defaultdict(list)
     meta: dict[tuple, tuple[str, Node, Chain, int]] = {}
     counters: dict[str, int] = defaultdict(int)
+    tree = Tree(doc) if tagged else None
     for page in doc:
         fonts.register_page(page.number)
-        pairs, st = page_glyphs(page, tagged, fonts, ledger)
+        pairs, st = page_glyphs(page, tagged, fonts, ledger, tree)
         for k, v in st.items():
             counters[k] += v
         for chain, g in pairs:
@@ -428,7 +452,8 @@ def _drop_running_furniture(blocks: list[Block], page_heights: dict[int, float])
     """Untagged documents: remove running heads/feet and page numbers, deterministically.
 
     A block is furniture if it sits in the top or bottom 12% of its page and either is only a
-    number, or its text (digits masked) repeats in that band on at least 3 pages / 20% of pages.
+    number, or its text (digits masked) repeats in that band on at least 3 pages / 20% of pages,
+    with nothing of the book printed further out.
     """
     def band(b: Block) -> bool:
         box = b.boxes[0]
@@ -441,18 +466,43 @@ def _drop_running_furniture(blocks: list[Block], page_heights: dict[int, float])
         if band(b):
             counts[masked(b.text)].add(b.page_start)
     pages = len(page_heights) or 1
+
+    def repeated(b: Block) -> bool:
+        if b.text.rstrip().endswith(":"):
+            return False  # "قال تعالى:" opens many a page, but it introduces what follows
+        return bool(re.fullmatch(r"[^\w\[\]]*[0-9٠-٩۰-۹]*[^\w\[\]]*", b.text)) or len(counts[masked(b.text)]) >= max(3, 0.2 * pages)
+
+    # Furniture is the outermost thing on its page: go inwards from each edge and stop at the
+    # first text that is not. A line that merely repeats under a title is the book's own.
+    drop: set[int] = set()
+    by_page: dict[int, list[Block]] = defaultdict(list)
+    for b in blocks:
+        if b.boxes:
+            by_page[b.page_start].append(b)
+    for page, found in by_page.items():
+        half = (page_heights.get(page) or 1) / 2
+        for top in (True, False):
+            side = [b for b in found if (b.boxes[0].y1 <= half) == top]
+            stop = None
+            for b in sorted(side, key=lambda b: b.boxes[0].y0 if top else -b.boxes[0].y1):
+                mid = (b.boxes[0].y0 + b.boxes[0].y1) / 2
+                if band(b) and repeated(b):
+                    if stop is None or abs(mid - stop) < 6:  # beside it: a page number and its line
+                        drop.add(id(b))
+                elif stop is None:
+                    stop = mid
     out = []
     for b in blocks:
-        if band(b) and (re.fullmatch(r"[\W0-9٠-٩۰-۹#]*", b.text)
-                        or len(counts[masked(b.text)]) >= max(3, 0.2 * pages)):
+        if id(b) in drop:
             continue
         b.ordinal = len(out)
         out.append(b)
     return out, len(blocks) - len(out)
 
 
-def _split_label(text: str, ann: list[Annotation]) -> tuple[str | None, str, list[Annotation]]:
-    """A footnote starts with its number (usually superscript): move it to `label`."""
+def _split_label(text: str, ann: list[Annotation], number_first: bool = False) -> tuple[str | None, str, list[Annotation]]:
+    """A footnote starts with its number (usually superscript): move it to `label`. `number_first`:
+    a number was drawn first, wherever the line's direction puts it."""
     cut = 0
     label = None
     if ann and ann[0].kind == "footnote_ref" and ann[0].start == 0:
@@ -464,6 +514,8 @@ def _split_label(text: str, ann: list[Annotation]) -> tuple[str | None, str, lis
         return last.data["label"].strip(), text[: last.start].rstrip(), ann
     else:
         m = re.match(r"^[(\[]?([0-9٠-٩۰-۹]{1,4})[)\]]?", text)
+        if not m and (last := re.search(r"(?<=[^\W\d_]) ([0-9]{1,2})$", text)) and number_first:
+            return last.group(1), text[: last.start()], ann
         if m:
             label, cut = m.group(1), m.end()
     if label is None:
@@ -486,6 +538,7 @@ def _promote_typed_footnotes(blocks: list[Block]) -> int:
     inline: dict[int, set[str]] = defaultdict(set)  # page -> labels marked in running text so far
     note: Block | None = None  # the last hand-typed note
     promoted = 0
+    tagged = {(b.page_start, _plain_number(b.label)) for b in blocks if b.kind == "footnote" and b.label}
     for b in blocks:
         if b.kind == "footnote":
             continue
@@ -495,7 +548,9 @@ def _promote_typed_footnotes(blocks: list[Block]) -> int:
             label, text, ann = _split_label(b.text, [replace(a) for a in b.annotations])
             raised = bool(b.annotations) and b.annotations[0].kind == "footnote_ref" and b.annotations[0].start == 0
             typed = raised or re.match(r"[0-9٠-٩۰-۹]{1,2}(?:\s|[^\W\d_])", b.text)
-            if typed and text and label and (label in inline[b.page_start] or (below and raised)):
+            if typed and text and label and (
+                    _plain_number(label) in inline[b.page_start] and (b.page_start, _plain_number(label)) not in tagged
+                    or below and raised):
                 b.kind, b.label, b.text, b.annotations = "footnote", label, text, ann
                 note = b
                 promoted += 1
@@ -505,7 +560,7 @@ def _promote_typed_footnotes(blocks: list[Block]) -> int:
                 continue
         for a in b.annotations:
             if a.kind == "footnote_ref" and a.start > 0:
-                inline[b.page_end].add(a.data["label"])
+                inline[b.page_end].add(_plain_number(a.data["label"]))  # printed (١), its note 1
     return promoted
 
 

@@ -42,18 +42,55 @@ class DottedLetters:
     spacers: frozenset[int] = frozenset()
     inner: frozenset[int] = frozenset()  # shapes that join a following letter (initial, medial)
 
-    def compose(self, shape: int, marks: list[int], hint: str) -> tuple[str | None, list[int]]:
+    def compose(self, shape: int, marks: list[int], hint: str, places: list[float] | None = None) -> tuple[str | None, list[int]]:
         """(letter, indexes of `marks` used up by it) for a shape and the marks drawn on it.
         `hint` (ToUnicode) only chooses between letters the font draws identically, and never
-        an Arabic kaf or yeh over Urdu's own."""
+        an Arabic kaf or yeh over Urdu's own. `places` are the marks' x positions."""
         dots = [i for i, m in enumerate(marks) if m in self.dot_class]
         # A hamza or madda can be part of the letter or typed after it: try the fuller reading first.
         for used in (dots, [i for i in dots if marks[i] in self.bare_dots]):
             found = self._read(shape, tuple(sorted(self.dot_class[marks[i]] for i in used)))
             if found:
                 keep = hint in found and not any(c in "كيى" for c in hint)
+                if not keep and len(found) > 1:
+                    # One dot over a ligature may be on either letter, خر or حز. The PDF's text may
+                    # hold the first letter only; it is right about that one. Several dots follow
+                    # their letters from right to left, سنتا and not ستنا.
+                    if hint and hint[0] not in "كيى":
+                        found = [f for f in found if f.startswith(hint[0])] or found
+                    if places and len(found) > 1 and shape in self.fused:
+                        found = self._in_order(shape, [(marks[i], places[i]) for i in used], found)
                 return (hint if keep else found[0]), used
         return None, []
+
+    def _in_order(self, shape: int, dots: list[tuple[int, float]], found: list[str]) -> list[str]:
+        """The readings that give the dots further right to the earlier letters, if any do."""
+        dots = sorted(dots, key=lambda d: -d[1])
+        kinds = [self.dot_class[g] for g, _ in dots]
+        # dots drawn at one place (over and under each other) may be in either order
+        orders = {tuple(kinds)}
+        for i in range(len(dots) - 1):
+            if dots[i][1] - dots[i + 1][1] < 0.5:
+                orders |= {(*o[:i], o[i + 1], o[i], *o[i + 2:]) for o in orders}
+
+        def readings(parts: list[int], left: tuple[int, ...]) -> set[str]:
+            if not parts:
+                return set() if left else {""}
+            return {a + b for n in range(len(left) + 1) if (heads := self._read(parts[0], tuple(sorted(left[:n]))))
+                    for a, b in product(heads, readings(parts[1:], left[n:]))}
+
+        good = set().union(*(readings(self.fused[shape], o) for o in orders))
+        return [f for f in found if f in good] or found
+
+    def complete(self, shape: int, dots: list[int]) -> bool:
+        """Whether some letter is drawn as this shape under exactly these dots."""
+        return bool(self._read(shape, tuple(sorted(self.dot_class[d] for d in dots if d in self.dot_class))))
+
+    def takes(self, shape: int, dot: int) -> bool:
+        """Whether some letter is drawn as this shape (or a part of it) under this dot."""
+        kind = self.dot_class.get(dot)
+        parts = {shape, *self.fused.get(shape, ())}
+        return any(g in parts and kind in dots and found for (g, dots), found in self.letters.items())
 
     def _read(self, shape: int, dots: tuple[int, ...]) -> list[str]:
         """The letters `shape` makes under exactly these dots, Urdu's own first."""

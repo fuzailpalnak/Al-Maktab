@@ -23,7 +23,10 @@ import io
 import json
 import logging
 import os
+import re
+import struct
 import tempfile
+from bisect import bisect
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -48,6 +51,38 @@ class Fingerprint:
         return cls(tt["maxp"].numGlyphs, tt["head"].unitsPerEm, tt["hhea"].ascent, tt["hhea"].descent)
 
 
+def mend_widths(buf: bytes) -> bytes:
+    """An embedded font with its glyph width table (hmtx) padded to the length its header promises.
+
+    Ghostscript-based producers (PrimoPDF) cut the table short after the last glyph used. PDF
+    viewers take widths from the PDF and never notice; fontTools rejects the whole font, which
+    silently switched off everything the font can tell us. Added widths are 0, which is also how
+    Word's subsets mark a glyph they left out."""
+    try:
+        count = struct.unpack_from(">H", buf, 4)[0]
+        tables = {}
+        for i in range(count):
+            tag, _, offset, length = struct.unpack_from(">4sLLL", buf, 12 + 16 * i)
+            tables[tag] = (offset, length, 12 + 16 * i)
+        offset, length, record = tables[b"hmtx"]
+        full = struct.unpack_from(">H", buf, tables[b"hhea"][0] + 34)[0]
+        glyphs = struct.unpack_from(">H", buf, tables[b"maxp"][0] + 4)[0]
+    except (struct.error, KeyError):
+        return buf  # not a TrueType file, or one without these tables
+    need = 4 * full + 2 * max(glyphs - full, 0)
+    if length >= need:
+        return buf
+    out = bytearray(buf) + b"\0" * (-len(buf) % 4)
+    struct.pack_into(">LL", out, record + 8, len(out), need)
+    return bytes(out + buf[offset : offset + length].ljust(need, b"\0"))
+
+
+def embedded_font(doc, xref: int) -> bytes | None:
+    """The font file embedded under this xref, readable, or None."""
+    buf = doc.extract_font(xref)[3]
+    return mend_widths(buf) if buf else None
+
+
 def advances(tt: TTFont) -> list[int]:
     metrics = tt["hmtx"].metrics
     return [metrics[name][0] if name in metrics else 0 for name in tt.getGlyphOrder()]
@@ -57,9 +92,10 @@ def gsub_md5(tt: TTFont) -> str | None:
     return hashlib.md5(tt.reader["GSUB"], usedforsecurity=False).hexdigest() if "GSUB" in tt else None
 
 
-def outline_hashes(tt: TTFont, only: Iterable[int] | None = None) -> dict[int, str]:
+def outline_hashes(tt: TTFont, only: Iterable[int] | None = None, numbered: bool = False) -> dict[int, str]:
     """glyph id -> hash of its outline, for glyphs that have one (subsets empty the rest), or for
-    just the glyph ids in `only`."""
+    just the glyph ids in `only`. A composite is hashed by the names of its parts, or with
+    `numbered` by their glyph ids: subsetters that drop the names keep the numbers."""
     out: dict[int, str] = {}
     if "glyf" not in tt:
         return out
@@ -74,7 +110,8 @@ def outline_hashes(tt: TTFont, only: Iterable[int] | None = None) -> dict[int, s
             if g.numberOfContours == 0:
                 continue
             if g.isComposite():
-                data = repr([(c.glyphName, c.x, c.y) for c in g.components])
+                part = tt.getGlyphID if numbered else str
+                data = repr([(part(c.glyphName), c.x, c.y) for c in g.components])
             else:
                 coords, ends, _ = g.getCoordinates(glyf)
                 data = repr((list(coords), list(ends)))
@@ -149,19 +186,21 @@ class FontBank:
             self._out[e.file] = (TTFont(self.path(e), lazy=True), set(), {})
         tt, read, hashes = self._out[e.file]
         if new := set(gids) - read:
-            hashes.update(outline_hashes(tt, sorted(new)))
+            hashes.update(outline_hashes(tt, sorted(new), numbered=True))
             read |= new
         return hashes
 
     def match_outlines(self, subset: TTFont) -> tuple[Entry | None, set[int]]:
         """A build that extends or revises another (Traditional Arabic 1167 vs 1094) numbers the
         shared glyphs identically. Accept a bank font when at least 30 outlines both fonts carry
-        are identical at the same glyph id and at most 2% differ; the differing glyph ids are
+        are identical at the same glyph id and at most 2% differ (a small subset with the very same
+        measurements needs only one, and no difference, when it cannot name its glyphs itself); the differing glyph ids are
         returned as untrusted (redrawn between builds, so the bank cannot vouch for them)."""
         if "glyf" not in subset:
             return None, set()
         fp = Fingerprint.of(subset)
         drawn = _drawn_gids(subset)
+        nameless = not subset.getBestCmap() if "cmap" in subset else True
         sub: dict[int, str] = {}
         read = 0  # how many of `drawn` are hashed in `sub`
         best: tuple[Entry, int, set[int]] | None = None
@@ -173,7 +212,7 @@ class FontBank:
             for at in range(0, len(drawn), 64):
                 part = drawn[at : at + 64]
                 if at >= read:
-                    sub.update(outline_hashes(subset, part))
+                    sub.update(outline_hashes(subset, part, numbered=True))
                     read = at + len(part)
                 bank = self._outlines(e, part)
                 both = [g for g in part if g in sub and g in bank]
@@ -182,9 +221,50 @@ class FontBank:
                 if len(differ) > 0.02 * len(drawn):
                     break  # already too many, whatever the rest is like: most fonts end here
             same = shared - len(differ)
-            if same >= 30 and len(differ) <= 0.02 * shared and (best is None or same > best[1]):
+            enough = 1 if nameless and e.fingerprint == asdict(fp) and not differ else 30
+            if same >= enough and len(differ) <= 0.02 * shared and (best is None or same > best[1]):
                 best = (e, same, differ)
         return (best[0], best[2]) if best else (None, set())
+
+    def match_renumbered(self, subset: TTFont, family: str) -> tuple[Entry | None, dict[int, int]]:
+        """A build of a bank font whose glyphs are the same drawings under other numbers:
+        (bank font, {glyph id in the subset: glyph id in the bank font}).
+
+        Glyphs are paired by outline. Builds differ by runs of glyphs added or taken out, so a
+        glyph whose outline the bank lacks still has a sure number when its nearest paired
+        neighbours on both sides are shifted by the same amount."""
+        if "glyf" not in subset:
+            return None, {}
+        drawn = _drawn_gids(subset)
+        simple = [g for g in drawn if not subset["glyf"][subset.getGlyphName(g)].isComposite()]
+        ours = outline_hashes(subset, simple)
+        best: tuple[Entry | None, dict[int, int]] = (None, {})
+        for e in self.entries:
+            if _family(e.name) != _family(family) or e.fingerprint["units_per_em"] != subset["head"].unitsPerEm:
+                continue
+            theirs: dict[str, list[int]] = {}
+            tt = TTFont(self.path(e), lazy=True)
+            for g, h in self._outlines(e, _drawn_gids(tt)).items():
+                theirs.setdefault(h, []).append(g)
+            pairs = {g: theirs[h][0] for g, h in ours.items() if len(theirs.get(h, ())) == 1}
+            if len(pairs) >= max(20, 0.4 * len(ours)) and len(pairs) > len(best[1]):
+                best = (e, pairs)
+        entry, pairs = best
+        if entry is None:
+            return None, {}
+        known = sorted(pairs)
+        full = dict(pairs)
+        for g in range(subset["maxp"].numGlyphs):
+            if g in pairs:
+                continue
+            at = bisect(known, g)
+            if at == 0 and pairs[known[0]] == known[0]:
+                full[g] = g  # numbered alike from the start: the space comes before all drawings
+            if 0 < at < len(known):
+                low, high = known[at - 1], known[at]
+                if pairs[low] - low == pairs[high] - high:
+                    full[g] = g + pairs[low] - low
+        return entry, full
 
     def path(self, e: Entry) -> Path:
         return self.root / e.file
@@ -337,6 +417,7 @@ def collect_subsets(pdf_paths: list[str | Path]) -> list[tuple[str, TTFont]]:
         for xref in sorted(xrefs):
             try:
                 name, ext, _, buf = doc.extract_font(xref)
+                buf = mend_widths(buf)
             except Exception:
                 log.debug("cannot extract font xref %s from %s", xref, p, exc_info=True)
                 continue
@@ -395,6 +476,11 @@ def _joining_forms(tt: TTFont) -> dict[str, dict[int, int]]:
                 if st.LookupType == 1:
                     out.setdefault(rec.FeatureTag, {}).update({index[a]: index[b] for a, b in st.mapping.items()})
     return out
+
+
+def _family(name: str) -> str:
+    """Family name without style: both weights of a family are tried, outlines tell them apart."""
+    return re.sub(r"[^a-z]", "", name.lower()).removesuffix("italic").removesuffix("bold")
 
 
 def _slug(name: str) -> str:

@@ -131,6 +131,18 @@ extractor does about each:
    numbers, markers and notes without their partner, bulleted lines left as paragraphs, and
    titles that disagree with the PDF's bookmarks or printed contents page. Both checks only
    report; they never change the text or structure.
+5d. **Producers other than Word** (`fontbank.py`, `anchors.py`, `paragraphs.py`). PDFs printed through
+   PrimoPDF (Ghostscript) are untagged and break habits the rest relies on; each is recognised by
+   its effect, never by the producer's name:
+   * the embedded width table is cut short, which made fontTools reject every font: it is padded;
+   * Urdu glyphs have no ToUnicode: the bank's copy of the font names them. A build that numbers
+     its glyphs differently is translated glyph by glyph, by outline;
+   * vowels and dots are drawn after the letters: each is put back before the letter whose own
+     attachment point (GPOS) it sits on. The nearest box is not good enough: it verifies and is
+     wrong (لَْيسَ for لَيْسَ);
+   * brackets are mapped to their shape, honorifics to nothing: both are read from the font;
+   * every printed line is a block: lines are joined where the next word would not have fitted, so
+     clauses the author set on lines of their own stay apart.
 6. **Font bank and shaping lexicon** (`fontbank.py`, `lexicon.py`). Word 2019 strips the shaping
    tables from embedded fonts, and a PDF stores one ToUnicode entry per glyph, so a Nastaleeq
    glyph that draws `کی` may be recorded as `ک`. The bank holds a complete copy of each *exact*
@@ -180,6 +192,9 @@ extractor does about each:
    references `[النحل: 97]` are resolved to surah and ayah. Footnote labels are linked to their
    in-text markers. Display text (NFC, faithful to the author) and search text (folded) are kept
    separately.
+9. **Titles saved as pictures** (`pictures.py`). Word draws text with an effect as small pictures. Word 2010
+   states their words in the structure tree (`ActualText`), and they are read from there; a picture without
+   it (Word 2019) is not read, only reported in `pages_with_pictures`. No OCR.
 
 The current 16 PDFs (1,733 pages) extract in about 37 s with one process per PDF on 12 cores
 (the largest, 460 pages, takes 35 s). Extractor 0.5.0, measured honestly (unverifiable words

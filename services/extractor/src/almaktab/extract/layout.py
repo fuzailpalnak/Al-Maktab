@@ -56,6 +56,11 @@ def block_direction(glyphs: list[Glyph]) -> str:
     return "rtl" if rtl and rtl >= ltr else "ltr"
 
 
+def has_direction(glyphs: list[Glyph]) -> bool:
+    """Whether any letter tells the direction; "679)]", the end of a wrapped reference, has none."""
+    return any(g.note != "symbol" and text_class(ch) in (RTL, LTR) for g in glyphs for ch in g.text)
+
+
 def build_lines(glyphs: list[Glyph], component=None, unshaped=None) -> tuple[list[Line], dict[int, list[tuple[int, Glyph]]]]:
     """Group one page's glyphs of a block into lines; attach marks. Returns lines + attachments.
     `unshaped(glyph)` tells whether its font has no shaping tables anywhere (see _share_out)."""
@@ -141,7 +146,7 @@ def _raised_markers(bases: list[Glyph]) -> set[int]:
         if g.text.isspace():
             continue
         if (g.text in "()[]" or text_class(g.text) == NUM) and (word is None or g.size < 0.8 * word.size):
-            if run and abs(g.baseline - run[-1].baseline) > 0.1 * g.size:
+            if run and abs(g.baseline - run[-1].baseline) > 0.1 * g.size and not _number_in_brackets(run[-1], g):
                 close(g)
                 run = []
             run.append(g)
@@ -150,6 +155,13 @@ def _raised_markers(bases: list[Glyph]) -> set[int]:
         word, run = g, []
     close(None)
     return out
+
+
+def _number_in_brackets(a: Glyph, b: Glyph) -> bool:
+    """Whether one is a bracket and the other a smaller digit inside it, set a little lower."""
+    small, large = sorted((a, b), key=lambda g: g.size)
+    return (text_class(small.text) == NUM and large.text in "()[]" and small.size < 0.8 * large.size
+            and 0 < small.baseline - large.baseline < 0.3 * large.size)
 
 
 _VOWELS = frozenset("\u064b\u064c\u064d\u064e\u064f\u0650\u0652")
@@ -209,7 +221,10 @@ def _attach_mark(m: Glyph, lines: list[Line], attached: dict[int, list[tuple[int
         # cascade dots can sit closer to the line above than to their own.
         base = next((g for ln in lines for g in ln.glyphs if g.seq == m.owner), None)
         if base is not None:
-            attached.setdefault(id(base), []).append((max(len(base.text) - 1, 0), m))
+            idx = max(len(base.text) - 1, 0)
+            if m.text and m.text != "\u0670" and component and idx and (on := component(base, m)) is not None and on <= idx:
+                idx = on  # a vowel, unlike a dot, is on one letter of a ligature (سُنا; تعالیٰ is spelled with it last)
+            attached.setdefault(id(base), []).append((idx, m))
             return
     mc = (m.x0 + m.x1) / 2
     line = _line_of_next_letter(m, mc, lines) or min(lines, key=lambda ln: abs(ln.baseline - m.baseline))
@@ -342,7 +357,7 @@ def _invisible_space(gl: list[Glyph], i: int) -> bool:
     if not g.text.isspace():
         return False
     width = g.x1 - g.x0
-    if width > 0.1 * g.size:
+    if width > 0.07 * g.size:  # AlQalam's Quran space is 0.099, the thin ones of Urdu fonts 0.04 at most
         # gl is sorted by x0: only neighbours within a few places can start on the space
         lo, hi = max(0, i - 8), min(len(gl), i + 9)
         for h in gl[lo:hi]:
@@ -360,16 +375,21 @@ def _invisible_space(gl: list[Glyph], i: int) -> bool:
     return False
 
 
-def mirror_unmapped(units: list[Unit]) -> None:
+def mirror_unmapped(units: list[Unit], shape=None, rtl: bool = False) -> None:
     """Brackets the PDF maps to a blank are read from the font, which knows only the shape: in
     right-to-left text the shape « is the character ». Word's own mappings are already logical,
-    so only these need turning, and only between right-to-left letters."""
+    so only these need turning, and only between right-to-left letters. PrimoPDF maps every
+    bracket to its shape: `shape(font, glyph id)`, the character the font names, tells the two apart.
+    A line of digits and brackets alone is right-to-left text where its paragraph is (`rtl`)."""
+    arabic = any(v.cls == RTL for v in units) or rtl and not any(v.cls == LTR for v in units)
     for i, u in enumerate(units):
-        if u.glyph is None or u.glyph.hint.strip() or mirror(u.text) == u.text:
+        if u.glyph is None or mirror(u.text) == u.text:
+            continue
+        if u.glyph.hint.strip() and (shape is None or shape(u.glyph.font, u.glyph.gid) != u.text):
             continue
         sides = (reversed(units[:i]), units[i + 1:])
         near = {next((v.cls for v in side if v.cls in (RTL, LTR)), RTL) for side in sides}
-        if near == {RTL} and any(v.cls == RTL for v in units):
+        if near == {RTL} and arabic:
             u.text = mirror(u.text)
 
 
@@ -418,13 +438,16 @@ def to_logical(units: list[Unit], rtl: bool) -> list[Unit]:
                     last = j
                     has_latin |= seq[j].cls == LTR
                 j += 1
-            if not has_latin:  # pure number: join only across tight separators (7/311, 2.5)
+            # A pure number: join only across tight separators (7/311, 2.5). Not a hyphen: after Arabic
+            # letters Unicode's rules, and Word, print ٣١-٣٢ and 31-32 with 31 on the right.
+            if not has_latin:
                 last = i
                 while last + 1 < len(seq):
                     nxt = seq[last + 1]
                     if nxt.cls == NUM:
                         last += 1
-                    elif nxt.text in NUMBER_JOINERS and last + 2 < len(seq) and seq[last + 2].cls == NUM:
+                    elif (nxt.text in NUMBER_JOINERS and last + 2 < len(seq) and seq[last + 2].cls == NUM
+                            and nxt.text != "-"):
                         last += 2
                     else:
                         break

@@ -29,6 +29,7 @@ SPACE_NAMES = {"space", "nbspace", "uni00A0", "uni0020", "uni2000", "uni2001", "
 
 # What a mis-mapped "space" glyph really is.
 SPACE, DROP = " ", ""
+UNKNOWN_GLYPH = 1 << 17  # added to a glyph id the bank's build of the font has no counterpart for
 
 
 def norm_font_name(name: str) -> str:
@@ -43,6 +44,8 @@ class FontRegistry:
         self._xrefs: dict[str, list[tuple[int, str]]] = {}
         self._buf: dict[str, bytes | None] = {}
         self._hb: dict[str, hb.Font | None] = {}
+        self._renumbered: dict[str, dict[int, int]] = {}
+        self._symbols: dict[tuple[str, int], str | None] = {}
         self._names: dict[str, tuple[list[str], dict[int, int]] | None] = {}
         self._seen_pages: set[int] = set()
         self._repairs: dict[tuple, str] = {}
@@ -102,22 +105,24 @@ class FontRegistry:
     def _advances(self, xref: int) -> list[int] | None:
         if xref not in self._adv:
             try:
-                from .fontbank import advances
+                from .fontbank import advances, embedded_font
 
-                buf = self._doc.extract_font(xref)[3]
+                buf = embedded_font(self._doc, xref)
                 self._adv[xref] = advances(TTFont(io.BytesIO(buf), lazy=True)) if buf else None
             except Exception:  # noqa: BLE001
                 self._adv[xref] = None
         return self._adv[xref]
 
     def _buffer(self, key: str) -> bytes | None:
+        from .fontbank import embedded_font
+
         if key in self._buf:
             return self._buf[key]
         buf = None
         name, _, xref = key.partition("#")
         if xref:
             try:
-                buf = self._doc.extract_font(int(xref))[3] or None
+                buf = embedded_font(self._doc, int(xref))
             except Exception:  # noqa: BLE001
                 buf = None
             self._buf[key] = buf
@@ -126,7 +131,7 @@ class FontRegistry:
         # Composite (Type0 / Identity-H) fonts carry the Arabic glyphs; try them first.
         for xref, _ in sorted(self._xrefs.get(key, []), key=lambda e: e[1] != "Type0"):
             try:
-                buf = self._doc.extract_font(xref)[3] or None
+                buf = embedded_font(self._doc, xref)
             except Exception:  # noqa: BLE001 - an unreadable font only means "unknown"
                 buf = None
             if buf:
@@ -185,6 +190,11 @@ class FontRegistry:
         entry = self._match(self.key(font_name))[0]
         return entry.file if entry else None
 
+    def same_font(self, a: str, b: str) -> bool:
+        """Whether two names are one font: a PDF may embed several subsets of it, and draw a letter
+        from one and its dots from another."""
+        return a == b or (self.bank_file(a) is not None and self.bank_file(a) == self.bank_file(b))
+
     def unshaped(self, glyph) -> bool:
         """No shaping tables for this glyph's font, neither embedded nor in the bank."""
         key = self.key(glyph.font)
@@ -201,6 +211,8 @@ class FontRegistry:
             if buf:
                 try:
                     tt = TTFont(io.BytesIO(buf), lazy=True)
+                    if _renamed_by_subsetter(tt) and (entry := self._match(key)[0]) is not None:
+                        tt = TTFont(_bank().path(entry), lazy=True)  # same glyph numbers, real names
                     order = tt.getGlyphOrder()
                     rev: dict[int, int] = {}
                     cmap = tt.getBestCmap() or {}
@@ -209,6 +221,13 @@ class FontRegistry:
                         gid = index.get(name)
                         if gid is not None and gid not in rev:
                             rev[gid] = cp
+                    # Bank fonts rebuilt from subsets lack characters no subset used. In a font that
+                    # numbers its ASCII glyphs in code order, the gaps are no mystery ({ is 94).
+                    ascii_shift = {cp - gid for gid, cp in rev.items() if 0x21 <= cp <= 0x7E}
+                    if len(ascii_shift) == 1 and sum(0x21 <= cp <= 0x7E for cp in rev.values()) >= 10:
+                        shift = ascii_shift.pop()
+                        for cp in range(0x21, 0x7F):
+                            rev.setdefault(cp - shift, cp)
                     info = (order, rev)
                 except Exception:  # noqa: BLE001
                     info = None
@@ -247,9 +266,13 @@ class FontRegistry:
             return text  # one sign, one character: spelling it out would lose it
         # آ may arrive as ا + madda; the letter is one character everywhere below
         text = unicodedata.normalize("NFC", text)
-        if self.untrusted(font_name, gid):
-            return text  # redrawn between font builds: only ToUnicode speaks for this glyph
         info = self._glyph_info(self.key(font_name))
+        if self.untrusted(font_name, gid):
+            # redrawn between font builds: only ToUnicode speaks for this glyph, and the embedded font's
+            # own name where it completes a ligature ToUnicode has the first letter of (ت for تج)
+            own = _from_name(info[0][gid]) if info and 0 <= gid < len(info[0]) else None
+            own = _letters(unicodedata.normalize("NFKC", own)) if own else ""
+            return own if len(own) > 1 and _letters(text) and _starts_alike(own, text) else text
         if info is None or gid < 0 or gid >= len(info[0]):
             return text
         if info[0][gid] in SPACE_NAMES:
@@ -261,6 +284,12 @@ class FontRegistry:
             if named is None:
                 return text
         named = unicodedata.normalize("NFKC", named).replace(" ", "")
+        if from_name and _letters(text) and not _starts_alike(named, text):
+            # Quran typefaces reuse the numbers of presentation forms for their own shapes: AlQalam's
+            # "بح" is an alef. Its substitution rules know what it is made from, and ToUnicode agrees.
+            made_of = self._made_of(self.key(font_name), gid)
+            if made_of and _starts_alike(made_of, text):
+                named = made_of
         letters = "".join(c for c in named if not _is_mark(c))
         if named and not letters:
             # 1. A diacritic glyph is exactly what the font names it. ToUnicode sometimes calls
@@ -322,6 +351,24 @@ class FontRegistry:
         drawings = self._drawn[key]
         return drawings.text(gid) if drawings else None
 
+    def symbol_drawing(self, font_name: str, gid: int) -> str | None:
+        """The phrase a symbol font's glyph draws, by its outline: some producers renumber the
+        codes `decode_symbol` goes by, or leave them out."""
+        from .fontbank import outline_hashes
+        from .symbols import DRAWINGS, is_symbol_font
+
+        if not is_symbol_font(font_name):
+            return None
+        key = (self.key(font_name), gid)
+        if key not in self._symbols:
+            buf = self._buffer(key[0])
+            try:
+                outline = outline_hashes(TTFont(io.BytesIO(buf), lazy=True), [gid]).get(gid) if buf else None
+            except Exception:  # noqa: BLE001 - an unreadable font only means "unknown"
+                outline = None
+            self._symbols[key] = DRAWINGS.get(outline[:12]) if outline else None
+        return self._symbols[key]
+
     def _marks_ligature(self, font_name: str, gid: int) -> bool:
         maps = self._gsub_maps(self.key(font_name))
         if maps is None or not 0 <= gid < len(maps[3]):
@@ -337,6 +384,47 @@ class FontRegistry:
             buf = self._buffer(key)
             self._matches[key] = _bank_match(buf) if buf else (None, set())
         return self._matches[key]
+
+    def bank_gid(self, font_name: str, gid: int) -> int:
+        """The glyph's number in the font we read it with. That is the embedded font's own number,
+        except where the bank holds another build of the font: then it is the same drawing there
+        (or a number beyond any font for a glyph the bank does not know)."""
+        key = self.key(font_name)
+        if key not in self._renumbered:
+            self._renumbered[key] = {}
+            buf = self._buffer(key)
+            name, _, xref = key.partition("#")
+            if buf and xref and self._match(key)[0] is None and "GSUB" not in TTFont(io.BytesIO(buf), lazy=True):
+                entry, table = _bank_renumbered(buf, name)
+                if entry is not None:
+                    self._renumbered[key] = table
+                    self._buf[key] = _bank().path(entry).read_bytes()
+                    self._matches[key] = (entry, set())
+        table = self._renumbered[key]
+        return table.get(gid, UNKNOWN_GLYPH + gid) if table and gid >= 0 else gid
+
+    def anchors(self, font_name: str):
+        """Attachment points of the font's bank copy (see anchors.py), if it has any."""
+        from .anchors import Anchors
+
+        entry = self._match(self.key(font_name))[0]
+        if entry is None:
+            return None
+        if entry.file not in _ANCHORS:
+            _ANCHORS[entry.file] = Anchors.read(TTFont(_bank().path(entry), lazy=True))
+        return _ANCHORS[entry.file]
+
+    def shape_char(self, font_name: str, gid: int) -> str | None:
+        """The character the font's own map gives a glyph: for a bracket, the shape it has."""
+        info = self._glyph_info(self.key(font_name))
+        cp = info[1].get(gid) if info else None
+        return chr(cp) if cp else None
+
+    def is_space(self, font_name: str, gid: int) -> bool:
+        """The font's own space glyph, however thin (Alvi Nastaleeq's is 0.04 em)."""
+        info = self._glyph_info(self.key(font_name))
+        return info is not None and 0 <= gid < len(info[0]) and (
+            info[0][gid] in SPACE_NAMES or chr(info[1].get(gid, 0)).isspace())
 
     def untrusted(self, font_name: str, gid: int) -> bool:
         return gid in self._match(self.key(font_name))[1]
@@ -606,6 +694,19 @@ class FontRegistry:
         self._gsub[key] = result
         return result
 
+    def _made_of(self, key: str, gid: int) -> str | None:
+        """The letters a glyph is substituted for, whatever its own name says."""
+        maps = self._gsub_maps(key)
+        if maps is None or not 0 <= gid < len(maps[3]):
+            return None
+        single, liga, _, order = maps
+        parts = liga.get(order[gid]) or ([single[order[gid]]] if order[gid] in single else [])
+        index = {n: i for i, n in enumerate(order)}
+        texts = [self._gsub_text(key, index[p]) for p in parts]
+        if not texts or None in texts:
+            return None
+        return unicodedata.normalize("NFKC", "".join(texts)).replace(" ", "")
+
     def _gsub_text(self, key: str, gid: int) -> str | None:
         maps = self._gsub_maps(key)
         if maps is None or not 0 <= gid < len(maps[3]):
@@ -642,6 +743,8 @@ class FontRegistry:
             return drawn
         cp = info[1].get(gid)
         text = chr(cp) if cp is not None and cp >= 0x20 else _from_name(name)
+        if text in _SIGNS:
+            return text
         if text is None:
             # A ligature glyph Word mapped to a space (Traditional Arabic بآ): the font's GSUB
             # still says which letters it is made of.
@@ -733,6 +836,21 @@ def _bank():
     return _BANK
 
 
+_BANK_RENUMBERED: dict[tuple[str, str], tuple[object, dict[int, int]]] = {}
+_ANCHORS: dict[str, object] = {}
+
+
+def _bank_renumbered(buf: bytes, family: str) -> tuple[object, dict[int, int]]:
+    key = (hashlib.md5(buf, usedforsecurity=False).hexdigest(), family)
+    if key not in _BANK_RENUMBERED:
+        try:
+            _BANK_RENUMBERED[key] = _bank().match_renumbered(TTFont(io.BytesIO(buf), lazy=True), family)
+        except Exception:  # an unreadable font stays as it is
+            log.debug("renumbered match failed", exc_info=True)
+            _BANK_RENUMBERED[key] = (None, {})
+    return _BANK_RENUMBERED[key]
+
+
 def _bank_match(buf: bytes) -> tuple[object, set[int]]:
     """(bank entry or None, glyph ids the bank cannot vouch for) for an embedded font."""
     digest = hashlib.md5(buf, usedforsecurity=False).hexdigest()
@@ -797,6 +915,12 @@ class _Drawings:
 
 
 _SIGNS = {"\ufdfa", "\ufdfb", "\ufdfd"}  # ﷺ ﷻ ﷽
+
+
+def _starts_alike(letters: str, text: str) -> bool:
+    """Whether both begin with the same letter: ToUnicode may keep only the first of a ligature."""
+    a, b = _letters(letters)[:1], _letters(unicodedata.normalize("NFKC", text))[:1]
+    return bool(a and b) and to_search(a) == to_search(b)
 
 
 def _letters(text: str) -> str:
@@ -919,6 +1043,13 @@ def _interleave(letters: str, tounicode: str) -> str:
     return "".join(out)
 
 
+def _renamed_by_subsetter(tt: TTFont) -> bool:
+    """Whether the font's only character map is the producer's own codes (U+F001, U+F002 ... in
+    order of use, as Ghostscript writes): they say nothing about what a glyph is."""
+    tables = tt["cmap"].tables if "cmap" in tt else []
+    return bool(tables) and not tt.getBestCmap() and all(t.platformID == 1 or t.platEncID == 0 for t in tables)
+
+
 def _is_mark(ch: str) -> bool:
     return unicodedata.category(ch) in ("Mn", "Me")
 
@@ -935,5 +1066,6 @@ def _from_name(name: str) -> str | None:
             text = chr(int(m.group(1), 16))
     if text is None:
         return None
-    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cs"))
+    # Private-use names (uniF003) are codes of the font or its subsetter, not characters.
+    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cs", "Co"))
     return text or None

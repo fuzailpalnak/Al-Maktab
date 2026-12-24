@@ -125,6 +125,11 @@ def page_glyphs(page: pymupdf.Page, tagged: bool, fonts: FontRegistry,
         # 1. Group characters into glyphs: a ligature is one gid followed by gid -1 continuations.
         raw = _glyph_units(span["chars"])
         ledger.draw(page_no, len(raw))
+        if span["type"] == 3:  # text render mode 3: neither filled nor stroked
+            if any(r[0].strip() for r in raw):
+                ledger.hidden.add(page_no)
+        else:
+            ledger.boxes[page_no].extend(r[3] for r in raw)
         dx, dy = span["dir"]
         if abs(dy) > 0.01 or dx < 0:
             ledger.add(page_no, "rotated", len(raw))
@@ -203,6 +208,7 @@ def page_glyphs(page: pymupdf.Page, tagged: bool, fonts: FontRegistry,
             if chain is ARTIFACT:
                 stats["artifact"] += 1
                 ledger.add(page_no, "artifact")
+                ledger.artifacts.append((page_no, real, origin[1]))
                 continue
             out.append((chain, Glyph(
                 text=real, gid=gid, font=font, size=size,

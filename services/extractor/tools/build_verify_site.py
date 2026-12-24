@@ -107,6 +107,8 @@ def build_doc(doc: dict, blocks: list[dict], dpi: int, skip_images: bool) -> dic
     partial = {p["page"]: p for p in stats.get("pages_partial", [])}
     imgonly = set(stats.get("pages_image_only", []))
     notext = set(stats.get("pages_without_text", []))
+    unread = {p["page"]: p for p in stats.get("pages_unread_ink", [])}
+    pictures = {p["page"]: p for p in stats.get("pages_with_pictures", [])}
 
     by_page: dict[int, list[dict]] = defaultdict(list)
     box_by_page: dict[int, list[tuple[dict, dict]]] = defaultdict(list)
@@ -128,6 +130,10 @@ def build_doc(doc: dict, blocks: list[dict], dpi: int, skip_images: bool) -> dic
             flags.append("image-only")
         if pg in notext:
             flags.append("no-text")
+        if pg in unread:
+            flags.append("unread-ink")
+        if pg in pictures:
+            flags.append("title-picture" if pictures[pg]["may_be_titles"] else "picture")
         bl = by_page.get(pg, [])
         if not bl and not flags:
             flags.append("empty")
@@ -178,7 +184,7 @@ def build_doc(doc: dict, blocks: list[dict], dpi: int, skip_images: bool) -> dic
         "producer": doc.get("producer"), "tagged": doc["tagged"], "version": doc["extractor_version"],
     }
     nav = "".join(
-        f'<a href="#p{p}" class="pn {"has-flag" if page_flags[p] else ""} {"hard" if set(page_flags[p]) & {"lost","empty","image-only","no-text","low-verified","partial"} else ""}" '
+        f'<a href="#p{p}" class="pn {"has-flag" if page_flags[p] else ""} {"hard" if set(page_flags[p]) & {"lost","empty","image-only","no-text","low-verified","partial","unread-ink","title-picture"} else ""}" '
         f'title="{esc(", ".join(page_flags[p]))}">{p}</a>'
         for p in range(1, n + 1)
     )
@@ -232,7 +238,7 @@ a{color:var(--acc)}
 .page>header{padding:8px 12px;border-bottom:1px solid var(--line);background:#faf7ef;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .lab{color:var(--mut)}
 .flag{font-size:11px;padding:1px 6px;border-radius:9px;background:#eee;color:#444}
-.f-lost,.f-empty,.f-image-only,.f-low-verified,.f-no-text{background:#f7c9c5;color:#7a1410}
+.f-lost,.f-unread-ink,.f-title-picture,.f-empty,.f-image-only,.f-low-verified,.f-no-text{background:#f7c9c5;color:#7a1410}
 .f-partial,.f-some-unverified{background:#fbe4b0;color:#6a4100}
 .cols{display:grid;grid-template-columns:minmax(300px,var(--imgw,46%)) 1fr;gap:0;align-items:start}
 .orig{position:sticky;top:48px;padding:10px;background:#ece8dc;border-right:1px solid var(--line)}

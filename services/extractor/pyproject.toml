@@ -1,12 +1,13 @@
 [project]
 name = "almaktab"
-version = "0.8.1"
+version = "0.9.0"
 description = "Al-Maktab: deterministic PDF digitisation and storage for an Arabic/Urdu digital library"
 requires-python = ">=3.12"
 dependencies = [
   "pymupdf>=1.25",
   "pikepdf>=9.0",
   "fonttools>=4.55",
+  "numpy>=2.0",
   "uharfbuzz>=0.45",
   "psycopg[binary,pool]>=3.2",
   "pydantic>=2.9",

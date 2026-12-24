@@ -14,6 +14,7 @@ import pymupdf
 
 from .. import __version__
 from .citations import find_quran
+from .completeness import check_pages, file_dropped_text
 from .fonts import FontRegistry
 from .glyphs import Chain, Node, page_glyphs
 from .headings import MAX_CHARS, join_wrapped_titles, mark_headings, on_band, section_title, style_of
@@ -21,6 +22,7 @@ from .layout import block_direction, build_lines, mirror_unmapped, to_logical, v
 from .ledger import Ledger
 from .model import Annotation, Block, Document, Glyph, PageBox, Section
 from .order import misfiled_in_notes, reading_order
+from .structure import check_structure, structure_reasons
 from .symbols import without_symbols
 from .text import detect_lang, is_mark, to_display
 from .verify import STATUSES, check_run, mark_owners, repair_word, urdu_letters, verification_runs
@@ -235,6 +237,18 @@ def _review(stats: dict) -> list[str]:
         reasons.append(f"{len(stats['pages_lost'])} page(s) lost most of their text")
     if stats["pages_image_only"]:
         reasons.append(f"{len(stats['pages_image_only'])} page(s) are images only (scanned?)")
+    unread = [p for p in stats["pages_unread_ink"] if p["page"] not in {x["page"] for x in stats["pages_lost"]}]
+    if unread:
+        reasons.append(f"{len(unread)} page(s) show content that is not in the text")
+    if dropped := stats["glyphs"].get("dropped"):
+        reasons.append(f"{dropped} glyphs outside the page structure were dropped")
+    titles = [p for p in stats["pages_with_pictures"] if p["may_be_titles"]]
+    if titles:
+        reasons.append(f"{len(titles)} page(s) have pictures shaped like a line of text: titles?")
+    if len(stats["pages_with_pictures"]) > len(titles):
+        reasons.append(f"{len(stats['pages_with_pictures']) - len(titles)} page(s) have other pictures")
+    if stats["pages_hidden_text"]:
+        reasons.append(f"{len(stats['pages_hidden_text'])} page(s) have invisible text (another program's OCR?)")
     if stats["coverage"] is not None and stats["coverage"] < 0.99:
         reasons.append(f"glyph coverage {stats['coverage']:.2%}")
     for script in ("rtl", "ltr"):
@@ -245,7 +259,7 @@ def _review(stats: dict) -> list[str]:
             reasons.append(f"{w['failed']} {script} words fail verification ({w['failed'] / w['total']:.1%})")
         if w["unverifiable"] > 0.2 * w["total"]:
             reasons.append(f"{w['unverifiable'] / w['total']:.0%} of {script} words cannot be verified")
-    return reasons
+    return reasons + structure_reasons(stats["structure"])
 
 
 def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Document:
@@ -333,7 +347,12 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
     doc_title = title or (doc.metadata or {}).get("title") or ""
     sections = _sections(blocks, doc_title)
     labels = [p.get_label() or str(p.number + 1) for p in doc]
-    accounting = ledger.summary(len(doc), _image_only_pages(doc, ledger))
+    if tagged:
+        title_letters = {"".join(c for c in b.text if c.isalpha()) for b in blocks if b.kind == "heading"}
+        file_dropped_text(ledger, len(doc), title_letters)
+    completeness = check_pages(doc, ledger)
+    accounting = ledger.summary(len(doc), _image_only_pages(doc, ledger), completeness["pages_unread_ink"])
+    bookmarks = [(t, p) for _, t, p in doc.get_toc() if p > 0]
     word_stats = _word_stats(words)
     stats = {
         "pages": len(doc),
@@ -347,6 +366,8 @@ def extract_pdf(source: str | Path | bytes, *, title: str | None = None) -> Docu
         "letters_recomposed_from_dots": counters["recomposed"],
         **{k: v for k, v in counters.items() if k in ("structure_unusable", "misfiled_in_footnotes", "furniture_blocks")},
         **accounting,
+        **completeness,
+        "structure": check_structure(blocks, len(doc), bookmarks),
         "words": word_stats,
         "verified_ratio": word_stats["rtl"]["verified_ratio"],
         "unbalanced_pages": ledger.unbalanced(),

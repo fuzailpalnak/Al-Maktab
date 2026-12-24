@@ -117,6 +117,20 @@ extractor does about each:
    `stats.pages_lost` / `pages_partial` / `pages_image_only` name the pages; the buckets must
    add up to the glyphs drawn on every page (`stats.unbalanced_pages` is empty). A document
    whose text or words fall short lists why in `stats.needs_review`.
+5b. **Completeness against the page image** (`completeness.py`). The ledger only counts glyphs, so
+   it cannot see letters drawn as shapes, titles saved as pictures, or scans. Each page is
+   rendered, and every edge of ink must belong to a glyph, a rule or box, or a picture; the rest
+   is listed in `stats.pages_unread_ink`, and a page with ink but no text is in `pages_lost`.
+   Pictures are listed in `stats.pages_with_pictures` (`may_be_titles`: shaped like a line of
+   text) unless they repeat across the book or lie behind text that was read. Text outside the
+   structure tree counts as furniture only if it is a page number, repeats, or is a running
+   title; otherwise it is `dropped`, a loss. Nothing is recognised: the check says that content
+   is there, not what it says.
+5c. **Plausibility of the structure** (`structure.py`, `stats.structure`). Flags titles that hold
+   too much of the text or have nothing below them, skipped levels, gaps in title and footnote
+   numbers, markers and notes without their partner, bulleted lines left as paragraphs, and
+   titles that disagree with the PDF's bookmarks or printed contents page. Both checks only
+   report; they never change the text or structure.
 6. **Font bank and shaping lexicon** (`fontbank.py`, `lexicon.py`). Word 2019 strips the shaping
    tables from embedded fonts, and a PDF stores one ToUnicode entry per glyph, so a Nastaleeq
    glyph that draws `کی` may be recorded as `ک`. The bank holds a complete copy of each *exact*
@@ -236,6 +250,11 @@ design stays the same.
   counted per block and per document; repairing them by re-synthesis (try each candidate
   reading of the failing glyphs, keep the one that reproduces the PDF's glyphs) is the next step.
 - **Rotated pages and legacy-encoded fonts** are not read yet; the ledger reports them as lost.
+- **Roman Urdu titles saved as pictures** (Word text effects) are missing from several books; they
+  are reported, not read.
+- **What the structure checks cannot see:** numbered lists read as paragraphs, and a title with
+  the next line joined to it, unless that breaks the numbering. No book so far has a printed
+  contents page, so that comparison is tested on made-up pages only.
 - **Words not in the word list** (names, rare words, words typed without a space between them)
   cannot be repaired by the lexicon and stay unverified. Adding words to the list and rebuilding
   the lexicon improves this; verified words from the corpus are a good source.

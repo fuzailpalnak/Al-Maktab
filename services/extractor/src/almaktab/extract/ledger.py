@@ -23,6 +23,7 @@ NOT_TEXT = (
 KEPT = ("emitted", "space")
 # Loss: content that is drawn but not (correctly) represented in the text.
 LOSS = (
+    "dropped",        # outside the structure tree, but not page furniture (completeness.py)
     "rotated",        # text not drawn left-to-right horizontally: not supported yet
     "undecodable",    # emitted as U+FFFD: no ToUnicode and the font cannot name the glyph
     "unidentified",   # a glyph with width the font cannot name; emitted as a space
@@ -39,6 +40,10 @@ class Ledger:
     def __init__(self) -> None:
         self.pages: dict[int, Counter[str]] = defaultdict(Counter)
         self.drawn: Counter[int] = Counter()
+        # For completeness.py:
+        self.boxes: dict[int, list[tuple]] = defaultdict(list)  # every visible glyph's box
+        self.artifacts: list[tuple[int, str, float]] = []  # (page, text, baseline) filed "artifact"
+        self.hidden: set[int] = set()  # pages with invisible text: usually another program's OCR
 
     def draw(self, page: int, n: int = 1) -> None:
         self.drawn[page] += n
@@ -47,11 +52,14 @@ class Ledger:
         assert bucket in BUCKETS, bucket
         self.pages[page][bucket] += n
 
+    def refile(self, page: int, old: str, new: str, n: int) -> None:
+        self.pages[page][old] -= n
+        self.pages[page][new] += n
+
     def move(self, counts: Counter[tuple[int, str]], to: str) -> None:
         """Re-file glyphs already counted (e.g. a block later recognised as page furniture)."""
         for (page, bucket), n in counts.items():
-            self.pages[page][bucket] -= n
-            self.pages[page][to] += n
+            self.refile(page, bucket, to, n)
 
     def unbalanced(self) -> dict[int, tuple[int, int]]:
         """Pages whose buckets do not add up to the glyphs drawn: {page: (drawn, filed)}."""
@@ -62,7 +70,10 @@ class Ledger:
                 out[p] = (self.drawn[p], filed)
         return out
 
-    def summary(self, page_count: int, image_only: list[int] | None = None) -> dict:
+    def summary(self, page_count: int, image_only: list[int] | None = None,
+                unread: list[dict] | None = None) -> dict:
+        """`unread`: pages with ink nothing explains (completeness.py). One without any text is lost."""
+        ink = {u["page"]: u for u in unread or ()}
         totals: Counter[str] = Counter()
         partial, lost, no_text = [], [], []
         for p in range(1, page_count + 1):
@@ -72,6 +83,8 @@ class Ledger:
             loss = sum(c[b] for b in LOSS)
             if text == 0:
                 no_text.append(p)
+                if p in ink:
+                    lost.append({"page": p, "text_glyphs": 0, "cause": ink[p]["cause"]})
             elif loss > PARTIAL_LOSS * text:
                 entry = {"page": p, "text_glyphs": text, **{b: c[b] for b in LOSS if c[b]}}
                 (lost if loss > LOST_PAGE * text else partial).append(entry)

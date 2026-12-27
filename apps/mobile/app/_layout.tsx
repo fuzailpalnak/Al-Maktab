@@ -18,6 +18,7 @@ import { openStore } from "../src/data/open.ts";
 import type { Store } from "../src/data/store.ts";
 import { StoreContext } from "../src/data/use.tsx";
 import { T } from "../src/ui/parts.tsx";
+import { Splash } from "../src/ui/splash.tsx";
 import { color } from "../src/ui/theme.ts";
 
 void SplashScreen.preventAutoHideAsync();
@@ -30,8 +31,10 @@ export default function Layout() {
   const sync = useMemo(() => store && makeSync(store), [store]);
   useBackup(store, sync);
   const ready = (!!store && (fonts || !!fontError)) || failed;
-  useEffect(() => { if (ready) void SplashScreen.hideAsync(); }, [ready]);
-  if (!ready) return null;
+  // the app's own splash carries on from the phone's as soon as its letters can be drawn
+  useEffect(() => { if (fonts || fontError || failed) void SplashScreen.hideAsync(); }, [fonts, fontError, failed]);
+  if (!fonts && !fontError && !failed) return null;
+  if (!ready) return <Splash ready={false} />;
   if (!store || !sync) return <View style={{ flex: 1, justifyContent: "center", padding: 32 }}><T>Your notes couldn't be opened. Close the app and open it again; nothing has been deleted.</T></View>;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.paper }}>
@@ -40,11 +43,16 @@ export default function Layout() {
           <StoreContext value={store}>
             <SyncContext value={sync}>
               <StatusBar style="dark" />
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper } }} />
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper }, animation: "slide_from_right" }}>
+                <Stack.Screen name="(tabs)" options={{ animation: "fade" }} />
+                <Stack.Screen name="welcome" options={{ animation: "fade" }} />
+                <Stack.Screen name="revise/[id]" options={{ animation: "slide_from_bottom" }} />
+              </Stack>
             </SyncContext>
           </StoreContext>
         </KeyboardProvider>
       </SafeAreaProvider>
+      <Splash ready />
     </GestureHandlerRootView>
   );
 }

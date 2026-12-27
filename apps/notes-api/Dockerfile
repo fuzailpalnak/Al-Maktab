@@ -17,6 +17,7 @@ COPY apps/notes-api apps/notes-api
 ENV ALMAKTAB_NOTES_HOST=0.0.0.0
 USER node
 EXPOSE 4100
+# Not /health/ready: asking the database every 15 s would never let a Neon database sleep.
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s \
-  CMD wget -q -O /dev/null http://127.0.0.1:4100/health/ready || exit 1
+  CMD wget -q -O /dev/null http://127.0.0.1:4100/health/live || exit 1
 CMD ["node", "apps/notes-api/src/server.ts"]

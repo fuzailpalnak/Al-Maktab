@@ -66,6 +66,9 @@ const MIGRATIONS = [`
   CREATE INDEX notes_created ON notes (created_at);
   CREATE INDEX notes_dirty ON notes (id) WHERE dirty = 1;
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+`, `
+  -- when a text was last remembered while revising; only on this phone
+  CREATE TABLE reviews (target TEXT PRIMARY KEY, known_at INTEGER NOT NULL) WITHOUT ROWID;
 `];
 
 export async function migrate(db: Database): Promise<void> {

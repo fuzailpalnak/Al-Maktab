@@ -8,7 +8,7 @@ export function createPool(config: Config): pg.Pool {
   return new pg.Pool({
     connectionString: config.databaseUrl,
     max: config.dbPoolMax,
-    connectionTimeoutMillis: 3000,
+    connectionTimeoutMillis: 10_000,
     statement_timeout: config.dbStatementTimeoutMs,
     application_name: "almaktab-api",
   });

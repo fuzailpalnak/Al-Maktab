@@ -67,6 +67,8 @@ export const UnitText = memo(function UnitText({ unit, look, onTap, onSlide, sho
   const tap = useTapGesture({ runOnJS: true, maxDistance: 10, onActivate: (e) => { const word = wordAt(e.x, e.y); if (word !== null) onTap(word); } });
   const gesture = useExclusiveGestures(pan, tap);
 
+  const isLit = (at: number) => !!look.lit && at >= look.lit.from && at <= look.lit.to;
+  const fillOf = (at: number) => (isLit(at) || (look.studying && look.noted[at]) ? color.marked : look.studying && look.whole ? color.markedWhole : "transparent");
   const rtl = unit.lang !== "en", size = unit.lang === "ar" ? 25 : unit.lang === "ur" ? 18 : 17;
   return (
     <View style={{ gap: 4 }}>
@@ -75,11 +77,12 @@ export const UnitText = memo(function UnitText({ unit, look, onTap, onSlide, sho
           {lines.map((line, i) => (
             <View key={i} style={{ flexDirection: rtl ? "row-reverse" : "row", flexWrap: "wrap" }}
               onLayout={({ nativeEvent: { layout: l } }) => { lineBoxes.current[i] = { x: l.x, y: l.y, w: l.width, h: l.height }; }}>
-              {line.words.map(({ text, at }) => {
-                const lit = !!look.lit && at >= look.lit.from && at <= look.lit.to, noted = look.noted[at];
-                const fill = lit || (look.studying && noted) ? color.marked : look.studying && look.whole ? color.markedWhole : "transparent";
+              {line.words.map(({ text, at }, nth) => {
+                const lit = isLit(at), noted = look.noted[at], fill = fillOf(at);
+                // a highlight is round where it begins and where it ends
+                const starts = nth === 0 || fillOf(at - 1) !== fill ? 8 : 0, ends = nth === line.words.length - 1 || fillOf(at + 1) !== fill ? 8 : 0, [left, right] = rtl ? [ends, starts] : [starts, ends];
                 return (
-                  <View key={at} style={{ backgroundColor: fill, paddingHorizontal: rtl ? 3.5 : 2.5 }}
+                  <View key={at} style={{ backgroundColor: fill, paddingHorizontal: rtl ? 3.5 : 2.5, borderTopLeftRadius: left, borderBottomLeftRadius: left, borderTopRightRadius: right, borderBottomRightRadius: right }}
                     onLayout={({ nativeEvent: { layout: l } }) => { wordBoxes.current[at] = { x: l.x, y: l.y, w: l.width, h: l.height, line: i }; }}>
                     <Text style={[script(unit.lang, line.quiet && unit.lang === "ar" ? 20 : size), { color: lit ? color.accent : line.quiet ? color.soft : color.ink }]}>{text}</Text>
                     {!look.studying && noted && <View style={{ position: "absolute", left: 2, right: 2, bottom: unit.lang === "ar" ? 3 : 1, height: 2, backgroundColor: color.accent }} />}

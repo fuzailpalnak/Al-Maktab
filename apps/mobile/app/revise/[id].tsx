@@ -1,64 +1,93 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
+import Animated, { FadeInRight, ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useStored } from "../../src/data/use.tsx";
-import { byTarget, historyOf, rowsOf, targetOf } from "../../src/study/model.ts";
-import { count, month, nounOf, plainTitle, titleOf } from "../../src/study/names.ts";
-import { Button, Header, Icon, Panel, Star, T } from "../../src/ui/parts.tsx";
-import { Screen } from "../../src/ui/screen.tsx";
+import type { Store } from "../../src/data/store.ts";
+import { useStore } from "../../src/data/use.tsx";
+import { historyOf, rowsOf, targetOf, type Note, type Row } from "../../src/study/model.ts";
+import { count, month, nounOf, plainTitle, titleOf, verseName } from "../../src/study/names.ts";
+import { NoteLine } from "../../src/ui/note-line.tsx";
+import { Button, Icon, IconButton, Panel, PointStar, Rise, Rubric, Star, T } from "../../src/ui/parts.tsx";
+import { LightBar, Screen } from "../../src/ui/screen.tsx";
 import { color, script } from "../../src/ui/theme.ts";
 
-/** Each noted text of a book: recall it first, then compare with the notes. */
+interface Card { row: Row; notes: Note[]; book: string }
+/** The texts of a round with their notes, as they are when it begins. */
+async function deal(store: Store, bookId: number | null): Promise<Card[]> {
+  const texts = await store.round(bookId), books = new Map<number, { rows: Map<string, Row>; notes: Note[]; name: string }>();
+  for (const id of new Set(texts.map((t) => t.bookId))) {
+    const book = (await store.book(id))!, rows = new Map<string, Row>();
+    for (const row of rowsOf(book)) if (!rows.has(targetOf(row))) rows.set(targetOf(row), row);
+    books.set(id, { rows, notes: await store.notesForBook(id), name: plainTitle(book.title, book.name) });
+  }
+  return texts.map(({ target, bookId: id }) => { const b = books.get(id)!; return { row: b.rows.get(target)!, notes: b.notes.filter((n) => n.target === target), book: b.name }; });
+}
+
+/** One round: recall each text first, then compare with the notes. What was not known comes back at the end. */
 export default function Revise() {
-  const id = Number(useLocalSearchParams<{ id: string }>().id), router = useRouter(), insets = useSafeAreaInsets();
-  const book = useStored((s) => s.book(id), [id]), notes = useStored((s) => s.notesForBook(id), [id]);
-  const all = useMemo(() => {
-    if (!book || !notes) return null;
-    const on = byTarget(notes), seen = new Set<string>();
-    return rowsOf(book).filter((r) => { const t = targetOf(r); return on.has(t) && !seen.has(t) && !!seen.add(t); }).map((row) => ({ row, notes: on.get(targetOf(row))! }));
-  }, [book, notes]);
-  const [again, setAgain] = useState<number[]>([]), [at, setAt] = useState(0), [shown, setShown] = useState(false), [knew, setKnew] = useState(0);
-  if (!book || !all) return <Screen>{null}</Screen>;
-  const order = [...all.keys(), ...again], card = all[order[at] ?? -1];
-  const next = (known: boolean) => { if (known) setKnew(knew + 1); else setAgain([...again, order[at]!]); setAt(at + 1); setShown(false); };
-  if (!card) return (
-    <Screen>
-      <Header />
+  const { id } = useLocalSearchParams<{ id: string }>(), store = useStore(), router = useRouter(), insets = useSafeAreaInsets();
+  const [cards, setCards] = useState<Card[]>(), [queue, setQueue] = useState<number[]>([]), [turn, setTurn] = useState(0), [shown, setShown] = useState(false);
+  useEffect(() => { void deal(store, id === "all" ? null : Number(id)).then((all) => { setCards(all); setQueue([...all.keys()]); }); }, [store, id]);
+  const leave = () => (router.canGoBack() ? router.back() : router.replace("/revise"));
+  if (!cards) return <Screen wash="plain">{null}</Screen>;
+  const card = cards[queue[0] ?? -1], known = cards.length - queue.length;
+  if (!card) return cards.length ? <Done known={known} onDone={leave} /> : (
+    <Screen wash="plain">
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 16 }}>
-        <Star size={112} fill={color.accent}><Icon name="check" size={44} tone="#FFFFFF" /></Star>
-        <T as="hero" style={{ textAlign: "center" }}>{all.length ? "Revision complete" : "Nothing to revise yet"}</T>
-        <T tone={color.soft} style={{ textAlign: "center" }}>{all.length ? `You recalled ${count(knew, "text")}. May Allah put barakah in your knowledge.` : "Texts you take notes on will be waiting here."}</T>
-        <Button look="main" big onPress={() => (router.canGoBack() ? router.back() : router.replace(`/book/${id}`))}>Back to the book</Button>
-        {all.length > 0 && <Button look="bare" onPress={() => { setAgain([]); setAt(0); setKnew(0); }}>Go through them again</Button>}
+        <PointStar size={160} lit={0} /><T as="title">Nothing to revise yet</T><T tone={color.soft} style={{ textAlign: "center" }}>Texts you take notes on will be waiting here.</T>
+        <Button big onPress={leave}>Back</Button>
       </View>
     </Screen>
   );
+  const next = (knew: boolean) => {
+    if (knew) void store.remembered(targetOf(card.row));
+    setQueue([...queue.slice(1), ...(knew ? [] : [queue[0]!])]); setTurn(turn + 1); setShown(false);
+  };
   const { row } = card, title = titleOf(row.section.title), lang = row.unit?.lang ?? title.script?.lang ?? "en";
+  const place = (row.unit && verseName(row.unit)) ?? (title.no ? `section ${title.no}` : title.roman || title.script?.text);
+  const progress = `${known} of ${cards.length} known`;
   return (
-    <Screen>
-      <Header title="Revise" sub={plainTitle(book.title, book.name)} right={<T as="small" tone={color.soft}>{at + 1} of {order.length}</T>}>
-        <View style={{ height: 8, borderRadius: 4, backgroundColor: color.line, overflow: "hidden" }}><View style={{ height: 8, borderRadius: 4, backgroundColor: color.accent, width: `${(at / order.length) * 100}%` }} /></View>
-      </Header>
-      <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: 24 }}>
-        <Panel style={{ padding: 22 }}>
-          {row.unit ? row.unit.lines.map((l, i) => <Text key={i} style={[script(lang, lang === "ar" ? 24 : 18), { color: l.quiet ? color.onDarkSoft : color.onDark }]}>{l.text}</Text>)
-            : <Text style={[script(lang, 20, true), { color: color.onDark }]}>{title.script?.text ?? title.roman}</Text>}
-        </Panel>
-        <View style={{ paddingHorizontal: 8, paddingTop: 16 }}>
-          {!shown ? <T tone={color.soft}>What did you learn about this? Say it to yourself, then check.</T>
-            : historyOf(card.notes, row.words, null).map((g) => (
-              <View key={g.notes[0]!.id} style={{ paddingBottom: 8 }}>
-                {g.quote ? <Text style={[script(lang, 20), { color: color.accent }]}>{g.quote}</Text> : <T as="smallStrong" tone={color.accent}>{`On the whole ${nounOf(row.unit)}`}</T>}
-                {g.notes.map((n) => <View key={n.id} style={{ paddingVertical: 6 }}><T>{n.body}</T><T as="small" tone={color.soft}>{n.professor}, {month(n.startedAt)}</T></View>)}
-              </View>
+    <Screen wash="plain">
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16 }}>
+        <IconButton icon="close" label="Stop revising" onPress={leave} />
+        <T as="small" tone={color.soft} style={{ flex: 1, textAlign: "right" }}>{progress}</T><PointStar size={48} lit={Math.round((known / cards.length) * 8)} label={progress} />
+      </View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
+        <Animated.View key={turn} entering={FadeInRight.duration(320)}>
+          <Panel style={{ padding: 24 }}>
+            <T as="small" tone={color.onDarkSoft} style={{ paddingBottom: 8 }}>{[card.book, place].filter(Boolean).join(", ")}</T>
+            {row.unit ? row.unit.lines.map((l, i) => <Text key={i} style={[script(lang, lang === "ar" ? (l.quiet ? 20 : 25) : 18), { color: l.quiet ? color.onDarkSoft : color.onDark }]}>{l.text}</Text>)
+              : <Text style={[script(lang, 20, true), { color: color.onDark }]}>{title.script?.text ?? title.roman}</Text>}
+          </Panel>
+          {!shown ? <T tone={color.soft} style={{ padding: 8, paddingTop: 24 }}>What did you learn about this? Say it to yourself, then check.</T>
+            : historyOf(card.notes, row.words, null).flatMap((g) => g.notes.map((n, i) => ({ n, quote: i ? "" : g.quote, whole: !i && !g.quote }))).map(({ n, quote, whole }, i) => (
+              <Rise key={n.id} after={Math.min(i, 5) * 70} style={{ paddingHorizontal: 4, paddingTop: 20 }}>
+                {whole && row.unit && <T as="smallStrong" tone={color.accent} style={{ paddingLeft: 48 }}>{`On the whole ${nounOf(row.unit)}`}</T>}
+                <NoteLine who={n.professor} by={`${n.professor}, ${month(n.startedAt)}`} body={n.body} quote={quote} lang={lang} />
+              </Rise>
             ))}
-        </View>
+        </Animated.View>
       </ScrollView>
       <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 20) }}>
         {shown ? <><Button big style={{ flex: 1 }} onPress={() => next(false)}>Ask me again</Button><Button look="main" big style={{ flex: 1 }} onPress={() => next(true)}>I knew it</Button></>
           : <Button look="main" big style={{ flex: 1 }} onPress={() => setShown(true)}>Show my notes</Button>}
       </View>
     </Screen>
+  );
+}
+
+function Done({ known, onDone }: { known: number; onDone: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ flex: 1, backgroundColor: color.accent }}>
+      <LightBar /><Rubric />
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <Animated.View entering={ZoomIn.springify().damping(14)}><Star size={208} fill={color.paper}><Icon name="check" size={88} tone={color.accent} /></Star></Animated.View>
+        <Rise after={250}><T as="hero" tone={color.onAccent} style={{ textAlign: "center", paddingTop: 40 }} accessibilityRole="header">Revision complete</T></Rise>
+        <Rise after={330}><T tone={color.onAccent} style={{ textAlign: "center", paddingTop: 8 }}>{`You remembered ${count(known, "text")}.\nMay Allah put barakah in your knowledge.`}</T></Rise>
+      </View>
+      <View style={{ width: "100%", maxWidth: 640, alignSelf: "center", paddingHorizontal: 24, paddingBottom: Math.max(insets.bottom, 24) }}><Button look="light" big onPress={onDone}>Done</Button></View>
+    </View>
   );
 }

@@ -9,6 +9,7 @@
     "web": "npm run dev -w @almaktab/web",
     "notes-api": "npm run dev -w @almaktab/notes-api",
     "mobile": "npm start -w @almaktab/mobile",
+    "live": "node scripts/live.ts",
     "check": "tsc -p tsconfig.json && npm run check -w @almaktab/web && npm run check -w @almaktab/mobile",
     "test": "npm test --workspaces --if-present"
   },

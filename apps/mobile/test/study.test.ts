@@ -77,6 +77,40 @@ test("a new edition of a book keeps its notes", async () => {
   assert.equal(quoteOf(wordsOf(ummat), locate(note!, wordsOf(ummat))!), "كُلُّهُمْ فِي النَّارِ");
 });
 
+test("a round of revision: what was never remembered first, then the longest ago; one text of two books once", async () => {
+  const store = await freshStore();
+  await store.saveBook(book(5, amal, unit("p:5:a", "نص"), unit("p:5:b", "نص")));
+  await store.saveBook(book(11, ummat));
+  const x = await store.start(5, "X"), y = await store.start(11, "Y");
+  const add = (notebookId: string, target: string) => store.addNote({ notebookId, target, from: null, to: null, quote: "", heading: "h", body: "b" });
+  await add(x, "t:1"); await add(y, "t:1"); await add(x, "p:5:a"); const gone = await add(x, "p:5:b"); await add(x, "p:5:not-in-the-book");
+  const targets = async (id: number | null) => (await store.round(id)).map((r) => r.target);
+  assert.deepEqual(await targets(null), ["t:1", "p:5:a", "p:5:b"]);
+  await store.remembered("t:1"); await store.remembered("p:5:a");
+  assert.deepEqual(await targets(5), ["p:5:b", "t:1", "p:5:a"]);
+  assert.deepEqual((await store.round(11)).map((r) => r.bookId), [11]);
+  await store.remembered("t:1"); await store.setDeleted(gone, true);
+  assert.deepEqual(await targets(null), ["p:5:a", "t:1"]);
+  assert.equal((await store.round(null, 1)).length, 1);
+  const { all, books } = await store.toRevise();
+  assert.deepEqual([all, books.get(5), books.get(11)], [2, 2, 1]);
+});
+
+test("going on: the book open last and its notebook, else the newest book", async () => {
+  const store = await freshStore();
+  assert.equal(await store.resume(), null);
+  await store.saveBook(book(5, amal)); await store.saveBook(book(11, ummat));
+  assert.deepEqual([(await store.resume())!.book.id, (await store.resume())!.notebook], [11, null]);
+  const x = await store.start(5, "X"); await store.start(5, "Z");
+  await store.remember("last", { bookId: 5, notebookId: x, no: "2" });
+  const next = (await store.resume())!;
+  assert.deepEqual([next.book.id, next.notebook!.professor, next.no], [5, "X", "2"]);
+  await store.remember("last", { bookId: 5, notebookId: null, no: "3" });
+  assert.equal((await store.resume())!.notebook!.professor, "Z", "after studying, the latest professor");
+  await store.start(7, "Y");
+  assert.deepEqual(await store.missing(), [7]);
+});
+
 test("36,500 notes, ten a day for ten years, still open at once", async () => {
   const store = await freshStore();
   await store.saveBook(book(5, ...Array.from({ length: 300 }, (_, i) => unit(`t:${i}`, "نص"))));
@@ -90,5 +124,6 @@ test("36,500 notes, ten a day for ten years, still open at once", async () => {
   };
   await timed("a book's notes", () => store.notesForBook(5), 100);
   await timed("search", () => store.search("words 36499"), 200);
+  await timed("a round of revision", () => store.round(null), 300);
   await timed("the shelf", () => store.shelf(), 200);
 });

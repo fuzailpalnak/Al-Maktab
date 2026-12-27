@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 out/
 .env
+.env.live
 secrets/*
 !secrets/.gitignore
 var/

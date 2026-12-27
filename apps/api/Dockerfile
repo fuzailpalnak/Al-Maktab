@@ -18,6 +18,7 @@ COPY apps/api apps/api
 ENV ALMAKTAB_API_HOST=0.0.0.0 ALMAKTAB_API_FILES_ROOT=/data
 USER node
 EXPOSE 4000
+# Not /health/ready: asking the database every 15 s would never let a Neon database sleep.
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s \
-  CMD wget -q -O /dev/null http://127.0.0.1:4000/health/ready || exit 1
+  CMD wget -q -O /dev/null http://127.0.0.1:4000/health/live || exit 1
 CMD ["node", "apps/api/src/server.ts"]

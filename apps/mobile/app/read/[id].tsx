@@ -1,16 +1,18 @@
 import type { StudyBook } from "@almaktab/contracts";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import * as Haptics from "expo-haptics";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { FlatList, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import Animated, { FadeIn, SlideInDown, useAnimatedStyle, useSharedValue, withTiming, ZoomIn } from "react-native-reanimated";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Draft } from "../../src/data/store.ts";
+import type { Draft, Last } from "../../src/data/store.ts";
 import { useStore, useStored } from "../../src/data/use.tsx";
 import { byTarget, historyOf, marksOf, notesAt, quoteOf, rowsOf, targetOf, type Note, type Range, type Row } from "../../src/study/model.ts";
 import { count, headingOf, month, nounOf, plainTitle, tally, titleOf, verseName } from "../../src/study/names.ts";
 import { NoteRow, Undo } from "../../src/ui/note-row.tsx";
-import { Button, Header, Icon, IconButton, rowStyle, Star, T } from "../../src/ui/parts.tsx";
+import { Button, Header, IconButton, rowStyle, sheet, Star, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
 import { color, script, type } from "../../src/ui/theme.ts";
 import { UnitText, type Look } from "../../src/ui/unit-text.tsx";
@@ -46,7 +48,13 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
 
   const rows = useMemo(() => rowsOf(book), [book]);
   const on = useMemo(() => byTarget(notes), [notes]);
-  const list = useRef<FlashListRef<Row>>(null), field = useRef<ComponentRef<typeof TextInput>>(null);
+  const list = useRef<FlashListRef<Row>>(null), field = useRef<ComponentRef<typeof TextInput>>(null), wanted = useRef(false);
+  /** Opens the keyboard, now or as soon as the field is there: on a slow phone the writing bar comes later than this. */
+  const write = useCallback(() => {
+    wanted.current = true;
+    setTimeout(() => { if (wanted.current && field.current) { wanted.current = false; field.current.focus(); } }, 60);
+  }, []);
+  const fieldRef = useCallback((f: ComponentRef<typeof TextInput> | null) => { field.current = f; if (f && wanted.current) write(); }, [write]);
   // where the list opens, now and when it comes back from the contents
   const [first] = useState(() => {
     // a place is the row's own key, or (from a search) the key of the text
@@ -82,9 +90,18 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
   const [body, setBody] = useState("");
   const [saved, setSaved] = useState(false);
   const [deleted, setDeleted] = useState<string | null>(null);
-  const [contents, setContents] = useState(false);
+  const [contents, setContents] = useState(false), [languages, setLanguages] = useState(false);
+  const read = useSharedValue(0); // how far down the book, 0 to 1
   const state = useRef({ writing, chosen, viewing, editing, on, rows });
   state.current = { writing, chosen, viewing, editing, on, rows };
+
+  /** The books page goes on from here. */
+  const [section, setSection] = useState(rows[first]?.section);
+  useEffect(() => {
+    const last: Last = { bookId: book.id, notebookId: writing ? notebookId : null, no: section ? titleOf(section.title).no : "" };
+    void store.remember("last", last);
+  }, [store, book.id, writing, notebookId, section]);
+  useEffect(() => () => store.changed(), [store]);
 
   // --- what is being written outlives the screen ---
   const draftKey = notebookId && `draft:${notebookId}`;
@@ -115,9 +132,10 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
   const choose = useCallback((next: Chosen, focus = true) => {
     if (state.current.editing) setBody("");
     setEditing(null); setViewing(null); setSaved(false); setChosen(next);
-    if (focus) setTimeout(() => field.current?.focus(), 60);
+    if (focus) write();
   }, []);
   const close = useCallback(() => {
+    wanted.current = false;
     if (state.current.editing) setBody("");
     setChosen(null); setViewing(null); setEditing(null); setSaved(false);
   }, []);
@@ -140,7 +158,7 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
   }, [choose]);
   const slide = useCallback((index: number, words: Range, done: boolean) => {
     if (!done) { if (state.current.editing) setBody(""); setEditing(null); setViewing(null); setSaved(false); setChosen({ row: index, words }); }
-    else setTimeout(() => field.current?.focus(), 60);
+    else write();
   }, []);
   const title = useCallback((index: number) => {
     const s = state.current;
@@ -168,8 +186,8 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
     }
     const words = whole ? null : chosen!.words;
     await store.addNote({ notebookId, target: targetOf(row), from: words?.from ?? null, to: words?.to ?? null, quote: words ? quoteOf(row.words, words) : "", heading: headingOf(row.section, row.unit), body: text });
-    // ready for the next note, on the section unless a word is tapped
-    setChosen({ row: rows.findIndex((r) => r.key === row.section.key), words: null }); setSaved(true);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined); // not every phone can
+    setChosen(null); setSaved(true);
   };
 
   // the rows with notes, for going from one to the next while studying
@@ -187,28 +205,30 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
   const own = notes.filter((n) => n.bookId === book.id), elsewhere = notes.length - own.length;
   const about = writing ? (notebook ? `${notebook.professor}, ${month(notebook.startedAt)}` : "")
     : tally(own.length, new Set(own.map((n) => n.professor)).size, elsewhere) || "No notes yet";
+  const hint = saved ? "Saved. Tap the next word when you’re ready." : !writing ? (notes.length ? "Tap a highlight to see its notes" : "") : notebook && !notebook.notes ? "Tap a word, or slide across a few" : "";
   const activeSection = writing && chosen ? row!.section.key : null;
 
-  if (contents) return <Contents book={book} rows={rows} on={on} shown={shown} onShow={onShow} onClose={() => setContents(false)} onOpen={(i) => { place.current = i; settling.current = i || null; close(); setContents(false); }} />;
+  const far = useAnimatedStyle(() => ({ width: `${2 + 98 * read.get()}%` }));
+  if (contents) return <Contents book={book} rows={rows} on={on} onClose={() => setContents(false)} onOpen={(i) => { place.current = i; settling.current = i || null; close(); setContents(false); }} />;
   return (
     <Screen>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <View style={{ borderBottomWidth: 1, borderBottomColor: color.line }}>
-          <Header title={plainTitle(book.title, book.name)} sub={about} right={<IconButton icon="list" label="Contents and translations" onPress={() => setContents(true)} />}>
-            <View style={{ flexDirection: "row", padding: 4, borderRadius: 26, backgroundColor: color.button }}>
-              {([["Study", false], ["Take notes", true]] as const).map(([label, write]) => (
-                <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: writing === write }} onPress={() => switchTo(write)}
-                  style={{ flex: 1, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: writing === write ? color.card : "transparent" }}>
-                  <T as="smallStrong" tone={writing === write ? color.ink : color.soft}>{label}</T>
-                </Pressable>
-              ))}
-            </View>
+        <View style={{ borderBottomWidth: 2, borderBottomColor: color.line }}>
+          <Header title={plainTitle(book.title, book.name)} sub={about} right={<View style={{ flexDirection: "row", marginRight: -10 }}>
+            <IconButton icon="languages" label="Translations" fill="transparent" tone={languages || shown.ur || shown.en ? color.accent : color.soft} onPress={() => setLanguages(!languages)} />
+            <IconButton icon="list" label="Contents" fill="transparent" tone={color.soft} onPress={() => setContents(true)} />
+          </View>}>
+            {languages && <Animated.View entering={FadeIn.duration(200)} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <T as="small" tone={color.soft} style={{ flex: 1 }}>Show under the Arabic</T>
+              <Button look={shown.ur ? "dark" : "quiet"} onPress={() => onShow({ ...shown, ur: !shown.ur })}>Urdu</Button>
+              <Button look={shown.en ? "dark" : "quiet"} onPress={() => onShow({ ...shown, en: !shown.en })}>Roman</Button>
+            </Animated.View>}
           </Header>
+          <Animated.View style={[{ position: "absolute", left: 0, bottom: -2, height: 2, backgroundColor: color.accent }, far]} />
         </View>
-        <Undo id={deleted} onDone={() => setDeleted(null)} />
         <FlashList ref={list} data={rows} keyExtractor={(r) => r.key} getItemType={(r) => (r.unit ? r.unit.lang : "section")}
           initialScrollIndex={place.current} onLoad={() => { if (place.current) void go(place.current, 120); }} /* its own first scroll, by the guess, ends after 100 ms */ keyboardShouldPersistTaps="handled" extraData={{ on, chosen, viewing, writing, shown, activeSection }}
-          onViewableItemsChanged={({ viewableItems }) => { const top = viewableItems[0]; if (top?.index == null || settling.current !== null) return; place.current = top.index; void store.remember(`place:${book.id}`, (top.item as Row).key); }}
+          onViewableItemsChanged={({ viewableItems }) => { const top = viewableItems[0]; if (top?.index == null || settling.current !== null) return; place.current = top.index; setSection((top.item as Row).section); read.set(withTiming(((viewableItems.at(-1)?.index ?? 0) + 1) / rows.length)); void store.remember(`place:${book.id}`, (top.item as Row).key); }}
           contentContainerStyle={{ paddingBottom: 48 }}
           renderItem={({ item, index }) => (
             <RowView row={item} index={index} notes={on.get(targetOf(item)) ?? NONE} writing={writing} dim={!!activeSection && activeSection !== item.section.key}
@@ -217,13 +237,22 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
               onSee={(ids) => { setEditing(null); setSaved(false); setChosen({ row: index, words: null }); setViewing({ ids, at: 0 }); }} />
           )} />
 
+        <Undo id={deleted} onDone={() => setDeleted(null)} />
+        {!history && !(writing && row) && (
+          <View style={{ backgroundColor: color.card, borderTopWidth: 1, borderTopColor: color.line, paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 16), gap: 12 }}>
+            {!!hint && <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              {saved && <Animated.View entering={ZoomIn.springify().damping(12)}><Star size={18} fill={color.accent} /></Animated.View>}<T as="small">{hint}</T>
+            </View>}
+            <Mode writing={writing} onSwitch={switchTo} />
+          </View>
+        )}
+
         {writing && row && (
-          <View style={panel(insets.bottom)}>
+          <Animated.View entering={SlideInDown.duration(260)} style={panel(insets.bottom)}>
             <View style={{ flexDirection: "row", alignItems: "center", minHeight: 44, gap: 4 }}>
-              {saved && <View style={{ marginRight: 4 }}><Star size={24} fill={color.accent}><Icon name="check" size={13} tone="#FFFFFF" /></Star></View>}
               <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }} accessibilityLiveRegion="polite">
-                <T as="smallStrong" tone={color.accent}>{open ? placeOf(open, row) : saved ? "Saved" : whole ? `Whole ${nounOf(row.unit)}` : chosen!.words!.from === chosen!.words!.to ? "Word" : "Part"}</T>
-                {!saved && <Quote text={open ? open.quote : whole ? "" : quoteOf(row.words, chosen!.words!)} lang={row.unit?.lang ?? "ar"} />}
+                <T as="smallStrong" tone={color.accent}>{open ? placeOf(open, row) : whole ? `Whole ${nounOf(row.unit)}` : chosen!.words!.from === chosen!.words!.to ? "Word" : "Phrase"}</T>
+                <Quote text={open ? open.quote : whole ? "" : quoteOf(row.words, chosen!.words!)} lang={row.unit?.lang ?? "ar"} />
               </View>
               {!open && !whole && !editing && <Button look="bare" onPress={() => choose({ row: chosen!.row, words: { from: 0, to: row.words.length - 1 } })}>{`Whole ${nounOf(row.unit)}`}</Button>}
               {open && viewing.ids.length > 1 && <Button look="bare" onPress={() => setViewing({ ...viewing, at: (viewing.at + 1) % viewing.ids.length })}>{`${viewing.at + 1} of ${viewing.ids.length}`}</Button>}
@@ -233,23 +262,23 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
               <View style={{ gap: 14 }}>
                 <ScrollView style={{ maxHeight: height * 0.25 }}><T selectable>{open.body}</T></ScrollView>
                 <View style={{ flexDirection: "row", gap: 8 }}>
-                  <Button icon="edit" onPress={() => { setEditing(open.id); setBody(open.body); setViewing(null); setChosen({ row: chosen!.row, words: open.from === null ? null : notesRange(open, row) }); setTimeout(() => field.current?.focus(), 60); }}>Edit</Button>
+                  <Button icon="edit" onPress={() => { setEditing(open.id); setBody(open.body); setViewing(null); setChosen({ row: chosen!.row, words: open.from === null ? null : notesRange(open, row) }); write(); }}>Edit</Button>
                   <Button look="tint" icon="plus" onPress={() => choose(chosen!)}>New note</Button>
                 </View>
               </View>
             ) : (
               <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-                <TextInput ref={field} multiline value={body} onChangeText={(t) => { setBody(t); setSaved(false); }} textAlignVertical="top" accessibilityLabel="Your note"
-                  placeholder={`Note on this ${whole ? nounOf(row.unit) : chosen!.words!.from === chosen!.words!.to ? "word" : "part"}`} placeholderTextColor={color.soft}
+                <TextInput ref={fieldRef} multiline value={body} onChangeText={(t) => { setBody(t); setSaved(false); }} textAlignVertical="top" accessibilityLabel="Your note"
+                  placeholder="What did you learn about this?" placeholderTextColor={color.soft}
                   style={[type.body, { flex: 1, minWidth: 0, minHeight: 72, maxHeight: 150, color: color.ink, backgroundColor: color.sunk, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12 }]} />
                 <Button look="main" disabled={!body.trim()} onPress={() => void save()} style={{ height: 48 }}>Save</Button>
               </View>
             )}
-          </View>
+          </Animated.View>
         )}
 
         {history && row && (
-          <View style={[panel(insets.bottom), { maxHeight: height * 0.5 }]}>
+          <Animated.View entering={SlideInDown.duration(260)} style={[panel(insets.bottom), { maxHeight: height * 0.5 }]}>
             <View style={{ flexDirection: "row", alignItems: "center" }}>
               <View style={{ flex: 1 }}>
                 <T as="title" numberOfLines={1}>{row.unit ? verseName(row.unit) ?? `This ${nounOf(row.unit)}` : "This section"}</T>
@@ -269,7 +298,7 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
                 </View>
               ))}
             </ScrollView>
-          </View>
+          </Animated.View>
         )}
       </KeyboardAvoidingView>
     </Screen>
@@ -277,14 +306,31 @@ function Pages({ book, notebook: opened, start, shown, onShow }: { book: StudyBo
 }
 
 const panel = (bottom: number) => ({
-  backgroundColor: color.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 10, paddingBottom: Math.max(bottom, 16),
-  boxShadow: "0 -8px 32px rgba(60,30,20,0.12)",
+  ...sheet, paddingHorizontal: 20, paddingTop: 10, paddingBottom: Math.max(bottom, 16),
 }) as const;
-const placeOf = (n: Note, row: Row) => (n.from === null ? `Whole ${nounOf(row.unit)}` : n.from === n.to ? "Word" : "Part");
+const placeOf = (n: Note, row: Row) => (n.from === null ? `Whole ${nounOf(row.unit)}` : n.from === n.to ? "Word" : "Phrase");
 const notesRange = (n: Note, row: Row): Range | null => {
   const marks = marksOf([n], row.words).words, from = marks.indexOf(true);
   return from < 0 ? null : { from, to: marks.lastIndexOf(true) };
 };
+/** Study or take notes, within reach of the thumb. */
+function Mode({ writing, onSwitch }: { writing: boolean; onSwitch: (write: boolean) => void }) {
+  const [width, setWidth] = useState(0), at = useSharedValue(writing ? 1 : 0);
+  useEffect(() => { at.set(withTiming(writing ? 1 : 0, { duration: 260 })); }, [at, writing]);
+  const thumb = useAnimatedStyle(() => ({ width: width / 2, transform: [{ translateX: (width / 2) * at.get() }] }), [width]);
+  return (
+    <View style={{ padding: 4, borderRadius: 28, backgroundColor: color.button }}>
+      <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: "row" }}>
+        <Animated.View style={[{ position: "absolute", top: 0, bottom: 0, left: 0, borderRadius: 24, backgroundColor: color.card, boxShadow: "0 2px 8px rgba(60,30,20,0.12)" }, thumb]} />
+        {([["Study", false], ["Take notes", true]] as const).map(([label, write]) => (
+          <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: writing === write }} onPress={() => onSwitch(write)} style={{ flex: 1, height: 48, alignItems: "center", justifyContent: "center" }}>
+            <T as="strong" tone={writing === write ? color.ink : color.soft}>{label}</T>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
 /** Long quotes show how they begin and end: cutting Arabic off mid-line breaks its letters. */
 function Quote({ text, lang }: { text: string; lang: string }) {
   const words = text.split(" ");
@@ -305,7 +351,7 @@ function RowView({ row, index, notes, writing, dim, active, words, open, shown, 
   const tap = useCallback((w: number) => onTap(index, w), [onTap, index]);
   const slide = useCallback((w: Range, done: boolean) => onSlide(index, w, done), [onSlide, index]);
   if (row.unit) return (
-    <View style={{ paddingHorizontal: 20, paddingTop: 16, opacity: dim ? 0.35 : 1 }}>
+    <View style={{ paddingHorizontal: 20, paddingTop: 16, opacity: dim ? 0.45 : 1 }}>
       <UnitText unit={row.unit} look={look} onTap={tap} {...(writing && { onSlide: slide })} shown={shown} />
       {writing && whole.length > 0 && <Button look="bare" style={{ alignSelf: "flex-start", paddingHorizontal: 0 }} onPress={() => onSee(whole.map((n) => n.id))}>{`${count(whole.length, "note")} on the whole ${nounOf(row.unit)}`}</Button>}
     </View>
@@ -313,7 +359,7 @@ function RowView({ row, index, notes, writing, dim, active, words, open, shown, 
   const { no, script: own, roman } = titleOf(row.section.title);
   const lost = row.section.lostPages;
   return (
-    <View style={{ paddingHorizontal: 20, paddingTop: 32, opacity: dim ? 0.35 : 1 }}>
+    <View style={{ paddingHorizontal: 20, paddingTop: 32, opacity: dim ? 0.45 : 1 }}>
       <Pressable accessibilityRole="header" onPress={() => onTitle(index)} style={{ flexDirection: "row-reverse", gap: 14, alignItems: "flex-start" }}>
         {!!no && <Star size={46}>{no}</Star>}
         <View style={{ flex: 1, borderRadius: 8, paddingHorizontal: 8, marginHorizontal: -8, backgroundColor: !writing && whole.length ? color.markedWhole : "transparent" }}>
@@ -330,8 +376,8 @@ function RowView({ row, index, notes, writing, dim, active, words, open, shown, 
   );
 }
 
-/** The sections, those with notes marked, and which translations stand under the Arabic. */
-function Contents({ book, rows, on, shown, onShow, onOpen, onClose }: { book: StudyBook; rows: Row[]; on: Map<string, Note[]>; shown: Shown; onShow: (s: Shown) => void; onOpen: (row: number) => void; onClose: () => void }) {
+/** The sections, those with notes marked. */
+function Contents({ book, rows, on, onOpen, onClose }: { book: StudyBook; rows: Row[]; on: Map<string, Note[]>; onOpen: (row: number) => void; onClose: () => void }) {
   const sections = useMemo(() => {
     const made = new Map(book.sections.map((s) => [s.key, { section: s, index: -1, notes: 0 }]));
     rows.forEach((r, i) => { const m = made.get(r.section.key)!; if (!r.unit) m.index = i; m.notes += on.get(targetOf(r))?.length ?? 0; });
@@ -340,13 +386,8 @@ function Contents({ book, rows, on, shown, onShow, onOpen, onClose }: { book: St
   return (
     <Screen>
       <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 8 }}>
-        <T as="title" style={{ flex: 1 }} accessibilityRole="header">Contents</T>
+        <T as="hero" style={{ flex: 1 }} accessibilityRole="header">Contents</T>
         <IconButton icon="close" label="Close contents" onPress={onClose} />
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 20, paddingBottom: 12 }}>
-        <T as="small" tone={color.soft} style={{ flex: 1 }}>Show under the Arabic</T>
-        <Button look={shown.ur ? "dark" : "quiet"} onPress={() => onShow({ ...shown, ur: !shown.ur })}>Urdu</Button>
-        <Button look={shown.en ? "dark" : "quiet"} onPress={() => onShow({ ...shown, en: !shown.en })}>Roman</Button>
       </View>
       <FlatList data={sections} initialNumToRender={30} keyExtractor={(s) => s.section.key} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32 }}
         renderItem={({ item: { section, index, notes } }) => {

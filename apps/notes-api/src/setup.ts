@@ -11,6 +11,7 @@ async function create(adminUrl: string): Promise<void> {
     const role = pg.escapeIdentifier(user), password = pg.escapeLiteral(decodeURIComponent(own.password));
     const known = await admin.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [user]);
     await admin.query(`${known.rowCount ? "ALTER" : "CREATE"} ROLE ${role} LOGIN PASSWORD ${password}`);
+    await admin.query(`GRANT ${role} TO CURRENT_USER`); // a hosted admin is no superuser: only a member may give the role a database
     if (!(await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [name])).rowCount) {
       await admin.query(`CREATE DATABASE ${pg.escapeIdentifier(name)} OWNER ${role}`);
       await admin.query(`REVOKE CONNECT ON DATABASE ${pg.escapeIdentifier(name)} FROM PUBLIC`);

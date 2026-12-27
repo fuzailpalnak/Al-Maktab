@@ -35,4 +35,7 @@ export const tally = (notes: number, professors: number, linked: number) =>
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 export const month = (at: number) => { const d = new Date(at); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 export const day = (at: number) => { const d = new Date(at); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
-export const initial = (professor: string) => [...(professor.trim().split(/\s+/).at(-1) ?? "")][0]?.toUpperCase() ?? "?";
+/** Stands where a professor's name would, for someone who studies alone. */
+export const ALONE = "On my own";
+export const withWhom = (professor: string) => (professor === ALONE ? ALONE : `With ${professor}`);
+export const initial = (professor: string) => professor === ALONE ? "Me" : [...(professor.trim().split(/\s+/).at(-1) ?? "")][0]?.toUpperCase() ?? "?";

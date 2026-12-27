@@ -1,10 +1,11 @@
 import { useRouter } from "expo-router";
-import { useMemo, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Pressable, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import Animated, { FadeInDown } from "react-native-reanimated";
+import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 import { titleOf } from "../study/names.ts";
 import type { Title } from "@almaktab/contracts";
-import { color, coverOf, script, type } from "./theme.ts";
+import { color, coverOf, night, rubric, script, type, type Tones } from "./theme.ts";
 
 export function T({ as = "body", tone, style, ...props }: TextProps & { as?: keyof typeof type; tone?: string }) {
   return <Text {...props} style={[type[as], { color: tone ?? color.ink }, style]} />;
@@ -15,13 +16,28 @@ const star = (r: number, cx: number, cy: number) => Array.from({ length: 16 }, (
   const at = i % 2 ? r * Math.cos(Math.PI / 4) / Math.cos(Math.PI / 8) : r, a = i * Math.PI / 8;
   return `${i ? "L" : "M"}${(cx + at * Math.cos(a)).toFixed(1)} ${(cy + at * Math.sin(a)).toFixed(1)}`;
 }).join("") + "Z";
-const STAR = star(50, 50, 50);
+export const STAR = star(50, 50, 50);
 
 export function Star({ size, fill = color.ink, children }: { size: number; fill?: string; children?: ReactNode }) {
   return (
     <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
       <Svg width={size} height={size} viewBox="0 0 100 100" style={{ position: "absolute" }}><Path d={STAR} fill={fill} /></Svg>
-      {typeof children === "string" ? <T as={size > 40 ? "strong" : "smallStrong"} tone={color.onDark}>{children}</T> : children}
+      {typeof children === "string" ? <T as={size > 40 ? "strong" : "smallStrong"} tone={color.onDark}>{children}</T> : <View>{children}</View>}
+    </View>
+  );
+}
+
+/** The star in eight points, the first at the top; `lit` of them shine. */
+const POINTS = Array.from({ length: 8 }, (_, i) => {
+  const at = (r: number, k: number) => `${(50 + r * Math.sin(k * Math.PI / 8)).toFixed(2)} ${(50 - r * Math.cos(k * Math.PI / 8)).toFixed(2)}`;
+  return `M50 50L${at(37.5, 2 * i - 1)}L${at(49, 2 * i)}L${at(37.5, 2 * i + 1)}Z`;
+});
+export function PointStar({ size, lit, label }: { size: number; lit: number; label?: string }) {
+  return (
+    <View accessible={!!label} accessibilityLabel={label} accessibilityElementsHidden={!label} importantForAccessibility={label ? "yes" : "no-hide-descendants"}>
+      <Svg width={size} height={size} viewBox="0 0 100 100">
+        {POINTS.map((d, i) => <Path key={i} d={d} fill={i < lit ? color.accent : color.unlit} stroke={color.paper} strokeWidth={size > 100 ? 1.4 : 2} />)}
+      </Svg>
     </View>
   );
 }
@@ -37,19 +53,60 @@ function lattice(w: number, h: number, tile: number): string {
   }
   return d;
 }
-/** Stars and crosses, ruled lightly behind what stands on it. */
-export function Pattern({ opacity, tile = 44 }: { opacity: number; tile?: number }) {
+const over: ViewStyle = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" };
+/** Gradients are found by name, and in a browser all drawings share their names. */
+const useName = () => `g${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+/** Stars and crosses, ruled lightly behind what stands on it, fading away from the top or from the top right corner. */
+export function Pattern({ opacity, tile = 52, tone = "#FFFFFF", fade = "down", size = [396, 308] }: { opacity: number; tile?: number; tone?: string; fade?: "down" | "corner"; size?: readonly [number, number] }) {
+  const name = useName(), [w, h] = size;
   return (
-    <Svg style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} width="100%" height="100%" viewBox="0 0 396 308" preserveAspectRatio="xMidYMid slice" pointerEvents="none">
-      <Path d={lattice(396, 308, tile)} stroke="#FFFFFF" strokeOpacity={opacity} fill="none" />
+    <Svg style={over} width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMaxYMin slice">
+      <Defs>
+        <LinearGradient id={name} gradientUnits="userSpaceOnUse" x1={w} y1={0} x2={fade === "corner" ? w * 0.7 : w} y2={fade === "corner" ? h * 0.7 : h}>
+          <Stop offset="0" stopColor={tone} stopOpacity={opacity} /><Stop offset="1" stopColor={tone} stopOpacity={0} />
+        </LinearGradient>
+      </Defs>
+      <Path d={lattice(w, h, tile)} stroke={`url(#${name})`} fill="none" />
     </Svg>
   );
+}
+/** A surface with light on it. `glow` spreads it from a point near the top, otherwise it falls from the left. */
+export function Surface({ tones, glow }: { tones: Tones; glow?: boolean }) {
+  const name = useName(), stops = tones.map((t, i) => <Stop key={i} offset={["0", "0.48", "1"][i]!} stopColor={t} />);
+  return (
+    <Svg style={over} width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <Defs>{glow ? <RadialGradient id={name} gradientUnits="userSpaceOnUse" cx={50} cy={30} fx={50} fy={30} r={90}>{stops}</RadialGradient>
+        : <LinearGradient id={name} gradientUnits="userSpaceOnUse" x1={20} y1={0} x2={80} y2={100}>{stops}</LinearGradient>}</Defs>
+      <Rect width={100} height={100} fill={`url(#${name})`} />
+    </Svg>
+  );
+}
+/** The first page of a part of the app: paper with warm light, and the pattern if there is little else on it. */
+export function Wash({ pattern }: { pattern?: boolean }) {
+  const name = useName();
+  return (
+    <View style={{ ...over, bottom: undefined, height: 480 }}>
+      <Svg style={over} width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <Defs><RadialGradient id={name} gradientUnits="userSpaceOnUse" cx={80} cy={0} fx={80} fy={0} r={100}>
+          <Stop offset="0" stopColor={color.warm} /><Stop offset="1" stopColor={color.warm} stopOpacity={0} />
+        </RadialGradient></Defs>
+        <Rect width={100} height={100} fill={`url(#${name})`} />
+      </Svg>
+      {pattern && <Pattern tone={color.accent} opacity={0.16} fade="corner" size={[390, 480]} />}
+    </View>
+  );
+}
+/** Comes in from just below; things that belong together one after the other. Still when the phone asks for less motion. */
+export function Rise({ after = 0, style, children }: { after?: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  return <Animated.View entering={FadeInDown.delay(after).duration(420)} style={style}>{children}</Animated.View>;
 }
 
 const ICONS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", up: "M5 15l7-7 7 7", down: "M5 9l7 7 7-7", close: "M6 6l12 12M18 6L6 18",
   plus: "M12 5v14M5 12h14", check: "M5 12.5l4.5 4.5L19 7.5", edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", list: "M4 6h16M4 12h16M4 18h10",
+  book: "M12 6.5C10 5 7 4.5 3.5 4.5v13c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5zM12 6.5v13", cards: "M8 8h12v12H8zM16 8V4H4v12h4",
+  languages: "M4 6h9M8.5 4v2M11.5 6c-1 4-3.5 6.5-7 8M6 9.5c1.5 2.5 3 3.5 5 4.5M12.5 20l4-10 4 10M14 17h5",
   person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6",
 };
 export function Icon({ name, size = 20, tone = color.soft }: { name: keyof typeof ICONS; size?: number; tone?: string }) {
@@ -59,22 +116,22 @@ export function Icon({ name, size = 20, tone = color.soft }: { name: keyof typeo
 export function IconButton({ icon, label, onPress, tone = color.ink, fill = color.button, style }: { icon: keyof typeof ICONS; label: string; onPress: () => void; tone?: string; fill?: string; style?: StyleProp<ViewStyle> }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4}
-      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: fill, opacity: pressed ? 0.6 : 1 }, style]}>
+      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: fill, opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] }, style]}>
       <Icon name={icon} tone={tone} />
     </Pressable>
   );
 }
 
-type Look = "main" | "quiet" | "tint" | "bare" | "dark";
+type Look = "main" | "quiet" | "tint" | "bare" | "dark" | "light";
 const LOOKS: Record<Look, { fill: string; tone: string }> = {
   main: { fill: color.accent, tone: color.onAccent }, quiet: { fill: color.button, tone: color.ink },
-  tint: { fill: color.accentTint, tone: color.accent }, bare: { fill: "transparent", tone: color.soft }, dark: { fill: color.ink, tone: color.onDark },
+  light: { fill: color.card, tone: color.ink }, tint: { fill: color.accentTint, tone: color.accent }, bare: { fill: "transparent", tone: color.soft }, dark: { fill: color.ink, tone: color.onDark },
 };
-export function Button({ children, onPress, look = "quiet", icon, big, disabled, style }: { children: string; onPress: () => void; look?: Look; icon?: keyof typeof ICONS; big?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
-  const { fill, tone } = disabled ? { fill: color.line, tone: "#5F5952" } : LOOKS[look];
+export function Button({ children, onPress, look = "quiet", icon, big, disabled, style, tone: own }: { /** Instead of the look's own */ tone?: string; children: string; onPress: () => void; look?: Look; icon?: keyof typeof ICONS; big?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
+  const { fill, tone } = disabled ? { fill: color.line, tone: "#5F5952" } : { fill: LOOKS[look].fill, tone: own ?? LOOKS[look].tone };
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [{ height: big ? 56 : 44, borderRadius: 28, paddingHorizontal: look === "bare" ? 8 : big ? 24 : 18, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", backgroundColor: fill, opacity: pressed ? 0.7 : 1 }, style]}>
+      style={({ pressed }) => [{ height: big ? 56 : 44, borderRadius: 28, paddingHorizontal: look === "bare" ? 8 : big ? 24 : 18, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", backgroundColor: fill, opacity: pressed ? 0.8 : 1, transform: [{ scale: pressed ? 0.97 : 1 }], ...(big && look === "main" && !disabled && { boxShadow: "0 10px 24px rgba(168,36,28,0.24)" }) }, style]}>
       {icon && <Icon name={icon} size={16} tone={tone} />}
       <T as={big ? "strong" : "smallStrong"} tone={tone} numberOfLines={1}>{children}</T>
     </Pressable>
@@ -88,7 +145,7 @@ export function Header({ title, sub, right, children }: { title?: string; sub?: 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <IconButton icon="back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
         <View style={{ flex: 1 }}>
-          {!!title && <T as="title" numberOfLines={1} accessibilityRole="header">{title}</T>}
+          {!!title && <T as="title" style={{ fontSize: 24, lineHeight: 28 }} numberOfLines={1} accessibilityRole="header">{title}</T>}
           {!!sub && <T as="small" tone={color.soft} numberOfLines={1}>{sub}</T>}
         </View>
         {right}
@@ -98,30 +155,37 @@ export function Header({ title, sub, right, children }: { title?: string; sub?: 
   );
 }
 
+/** A title in its own script. */
+export function OwnTitle({ title, name, size, style }: { title: Title; name: string; size: number; style?: StyleProp<TextStyle> }) {
+  const { script: own, roman } = titleOf(title, name);
+  const text = own?.text ?? roman, fit = Math.round(size * (text.length > 30 ? 0.65 : text.length > 16 ? 0.8 : 1));
+  return <Text numberOfLines={3} style={[script(own?.lang ?? "en", fit), { color: "#FFFFFF" }, style]}>{text}</Text>;
+}
 /** A book drawn from its title. */
 export function Cover({ id, title, name, height }: { id: number; title: Title; name: string; height: number }) {
-  const { script: own, roman } = useMemo(() => titleOf(title, name), [title, name]);
-  const text = own?.text ?? roman, size = text.length > 30 ? 15 : text.length > 16 ? 18 : 23;
   return (
-    <View style={{ height, backgroundColor: coverOf(id), borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, overflow: "hidden", padding: 20, paddingVertical: 32 }}>
-      <Pattern opacity={0.22} />
-      <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 6, backgroundColor: "rgba(0,0,0,0.16)" }} />
-      <View style={{ flex: 1, borderWidth: 1, borderColor: "rgba(255,255,255,0.56)", backgroundColor: coverOf(id), alignItems: "center", justifyContent: "center", padding: 6 }}>
-        <Text numberOfLines={4} style={[script(own?.lang ?? "en", size), { color: "#FFFFFF", textAlign: "center" }]}>{text}</Text>
-      </View>
+    <View style={{ height, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, overflow: "hidden", justifyContent: "center", paddingLeft: 18, paddingRight: 12 }}>
+      <Surface tones={coverOf(id)} /><Pattern opacity={0.3} fade="corner" size={[165, 188]} tile={42} /><Fold />
+      <OwnTitle title={title} name={name} size={24} style={{ textAlign: "center" }} />
     </View>
   );
 }
-export function Spine({ id }: { id: number }) {
+/** Where a cover bends, at the spine. */
+export const Fold = ({ width = 6 }: { width?: number }) => <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width, backgroundColor: "rgba(0,0,0,0.16)" }} />;
+export function Spine({ id, small }: { id: number; small?: boolean }) {
   return (
-    <View style={{ width: 44, height: 60, borderRadius: 8, borderTopLeftRadius: 2, borderBottomLeftRadius: 2, backgroundColor: coverOf(id), alignItems: "center", justifyContent: "center" }}>
-      <Star size={20} fill="rgba(255,255,255,0.4)" />
+    <View style={{ width: small ? 28 : 44, height: small ? 38 : 60, borderRadius: small ? 6 : 8, borderTopLeftRadius: 2, borderBottomLeftRadius: 2, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+      <Surface tones={coverOf(id)} />{!small && <Star size={20} fill="rgba(255,255,255,0.5)" />}
     </View>
   );
 }
 
 export function Panel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[{ backgroundColor: color.ink, borderRadius: 24, overflow: "hidden" }, style]}><Pattern opacity={0.08} />{children}</View>;
+  return <View style={[{ borderRadius: 28, overflow: "hidden" }, style]}><Surface tones={night} /><Pattern opacity={0.14} />{children}</View>;
 }
+/** The app's own red, edge to edge. */
+export const Rubric = ({ pattern = 0.2 }: { pattern?: number }) => <><Surface tones={rubric} glow /><Pattern opacity={pattern} size={[390, 844]} tile={56} /></>;
 export const rowStyle: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 16, borderBottomWidth: 1, borderBottomColor: color.line };
 export const inputStyle: TextStyle = { ...type.body, lineHeight: undefined, color: color.ink, backgroundColor: color.sunk, borderRadius: 28, height: 56, paddingHorizontal: 20 };
+/** Comes up from the bottom, over the text. */
+export const sheet = { backgroundColor: color.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, boxShadow: "0 -12px 40px rgba(60,30,20,0.14)" } as const satisfies ViewStyle;

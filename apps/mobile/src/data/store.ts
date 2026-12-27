@@ -9,6 +9,15 @@ export interface NewNote extends Pick<Note, "notebookId" | "target" | "from" | "
 /** What is being written, kept so that a phone call or a closed app loses nothing. */
 export interface Draft { target: string; row: string; from: number | null; to: number | null; editing: string | null; body: string }
 
+/** Where the reader was left: the notebook, or null when studying, and the number printed before the section. */
+export interface Last { bookId: number; notebookId: string | null; no: string }
+export interface Resume { book: ShelfBook; notebook: Notebook | null; no: string }
+/** One text to remember, and the book to show it from. */
+export interface ToRevise { target: string; bookId: number }
+
+/** Texts in one round of revision: as many as the star has points. */
+export const ROUND = 8;
+
 interface NoteRow {
   id: string; notebook_id: string; book_id: number; target: string; word_from: number | null; word_to: number | null;
   quote: string; heading: string; body: string; created_at: number; professor: string; started_at: number;
@@ -75,6 +84,20 @@ export class Store {
     return row && (JSON.parse(row.data) as StudyBook);
   }
 
+  /** The book to go on with: the one open last, or the one added last. */
+  async resume(): Promise<Resume | null> {
+    const books = await this.shelf(), last = await this.recall<Last>("last");
+    const book = books.find((b) => b.id === last?.bookId) ?? books[0];
+    if (!book) return null;
+    const notebooks = await this.notebooks(book.id);
+    const notebook = notebooks.find((n) => n.id === last?.notebookId) ?? notebooks[0] ?? null;
+    return { book, notebook, no: last?.bookId === book.id ? last.no : "" };
+  }
+  /** Books that notes were written in and that are not on this phone yet. */
+  async missing(): Promise<number[]> {
+    return (await this.db.all<{ id: number }>("SELECT DISTINCT book_id AS id FROM notebooks WHERE deleted = 0 AND book_id NOT IN (SELECT id FROM books)")).map((r) => r.id);
+  }
+
   // --- notebooks ---
 
   async notebooks(bookId: number): Promise<NotebookRow[]> {
@@ -112,6 +135,10 @@ export class Store {
     return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 AND ${words.map(() => "instr(n.search, ?) > 0").join(" AND ")} ORDER BY n.created_at DESC LIMIT ?`, ...words, limit)).map(toNote);
   }
 
+  async latest(limit = 20): Promise<Note[]> {
+    return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 ORDER BY n.created_at DESC LIMIT ?`, limit)).map(toNote);
+  }
+
   async addNote(note: NewNote): Promise<string> {
     const id = this.#newId(), now = this.#now();
     await this.db.run(`INSERT INTO notes (id, notebook_id, book_id, target, word_from, word_to, quote, heading, body, search, created_at, updated_at)
@@ -130,6 +157,29 @@ export class Store {
   async setDeleted(id: string, deleted: boolean): Promise<void> {
     await this.db.run("UPDATE notes SET deleted = ?, updated_at = ?, dirty = 1 WHERE id = ?", deleted ? 1 : 0, this.#now(), id);
     this.changed();
+  }
+
+  // --- revising ---
+
+  /** How many texts with notes each book has, and all of them together: books share texts. */
+  async toRevise(): Promise<{ all: number; books: Map<number, number> }> {
+    const noted = "FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 JOIN book_texts t ON t.key = n.target WHERE n.deleted = 0";
+    const all = (await this.db.get<{ n: number }>(`SELECT count(DISTINCT n.target) AS n ${noted}`))!.n;
+    const books = await this.db.all<{ id: number; n: number }>(`SELECT t.book_id AS id, count(DISTINCT n.target) AS n ${noted} GROUP BY t.book_id`);
+    return { all, books: new Map(books.map((b) => [b.id, b.n])) };
+  }
+  /** The next texts to revise, from one book or from all: never remembered first, then the longest ago. */
+  async round(bookId: number | null, size = ROUND): Promise<ToRevise[]> {
+    return this.db.all<ToRevise>(`
+      SELECT n.target AS target, coalesce(max(CASE WHEN n.book_id = t.book_id THEN t.book_id END), min(t.book_id)) AS bookId
+        FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0
+        JOIN book_texts t ON t.key = n.target ${bookId === null ? "" : "AND t.book_id = ?"}
+        LEFT JOIN reviews r ON r.target = n.target
+       WHERE n.deleted = 0 GROUP BY n.target ORDER BY coalesce(max(r.known_at), 0), min(n.created_at), n.target LIMIT ?`,
+    ...(bookId === null ? [size] : [bookId, size]));
+  }
+  async remembered(target: string): Promise<void> {
+    await this.db.run("INSERT INTO reviews (target, known_at) VALUES (?, ?) ON CONFLICT (target) DO UPDATE SET known_at = excluded.known_at", target, this.#now());
   }
 
   // --- small things to remember ---

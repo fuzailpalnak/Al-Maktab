@@ -2,20 +2,23 @@ import type { Book } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, TextInput, View } from "react-native";
 import { allBooks, studyBook } from "../src/data/api.ts";
 import { useStore, useStored } from "../src/data/use.tsx";
 import { plainTitle } from "../src/study/names.ts";
-import { Button, Header, inputStyle, rowStyle, Spine, T } from "../src/ui/parts.tsx";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated, { SlideInDown } from "react-native-reanimated";
+import { Button, Header, Icon, inputStyle, rowStyle, sheet, Spine, Star, T } from "../src/ui/parts.tsx";
 import { Screen } from "../src/ui/screen.tsx";
 import { color } from "../src/ui/theme.ts";
 
 export default function Library() {
-  const store = useStore(), router = useRouter();
+  const store = useStore(), router = useRouter(), insets = useSafeAreaInsets();
   const mine = useStored((s) => s.shelf(), []);
   const [books, setBooks] = useState<Book[]>();
   const [error, setError] = useState("");
   const [getting, setGetting] = useState<number>();
+  const [got, setGot] = useState<Book>(); // the one added just now
   const [typed, setTyped] = useState("");
   const load = useCallback(async () => {
     setError("");
@@ -29,11 +32,13 @@ export default function Library() {
     }
   }, [store]);
   useEffect(() => void load(), [load]);
-  const add = async (id: number) => {
-    setGetting(id);
+  const add = async (book: Book) => {
+    const { id } = book;
+    setGetting(id); setGot(undefined);
     setError("");
     try {
       await store.saveBook(await studyBook(id));
+      setGot(book);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -62,10 +67,18 @@ export default function Library() {
               <T as="strong" numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
               <T as="small" tone={color.soft}>{[b.author, `${b.pageCount} pages`].filter(Boolean).join(", ")}</T>
             </View>
-            {have.has(b.id) ? <Button look="bare" onPress={() => router.replace(`/book/${b.id}`)}>Open</Button>
-              : <Button look="tint" disabled={getting !== undefined} onPress={() => void add(b.id)}>{getting === b.id ? "Adding…" : "Add"}</Button>}
+            {have.has(b.id) ? <Button look="bare" icon="check" onPress={() => router.replace(`/book/${b.id}`)}>Open</Button>
+              : getting === b.id ? <ActivityIndicator accessibilityLabel="Adding" color={color.accent} style={{ width: 64 }} />
+                : <Button look="tint" disabled={getting !== undefined} onPress={() => void add(b)}>Add</Button>}
           </View>
         )} />
+      {got && <Animated.View key={got.id} entering={SlideInDown.duration(300)} accessibilityLiveRegion="polite" style={[sheet, { padding: 20, paddingBottom: Math.max(insets.bottom, 20), gap: 16 }]}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+          <Star size={44} fill={color.accent}><Icon name="check" size={18} tone={color.onAccent} /></Star>
+          <View style={{ flex: 1 }}><T as="strong" numberOfLines={2}>{plainTitle(got.title, got.name)}</T><T as="small" tone={color.soft}>On your phone, ready without internet</T></View>
+        </View>
+        <Button look="main" big onPress={() => router.replace(`/book/${got.id}`)}>Open the book</Button>
+      </Animated.View>}
     </Screen>
   );
 }

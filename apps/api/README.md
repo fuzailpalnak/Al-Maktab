@@ -13,7 +13,7 @@ Interactive documentation is at `/docs`, its OpenAPI file at `/docs/json`.
 | `GET /v1/books/:id/stream` | The whole book as NDJSON, one page per line |
 | `GET /v1/books/:id/file` | The PDF, with byte ranges |
 | `GET /v1/search?q=&bookId=&limit=&cursor=` | Arabic passages with book, section, pages, references and footnotes |
-| `GET /health/live`, `/health/ready` | Process up; database reachable |
+| `GET /health/live`, `/health/ready` | Process up; database reachable. Watch `live` only: `ready` keeps a Neon database awake |
 
 ## Good to know
 

@@ -9,6 +9,7 @@ Interactive documentation is at `/docs`, its OpenAPI file at `/docs/json`.
 | `GET /v1/books/:id` | One book with its table of contents |
 | `GET /v1/books/:id/topics/:section` | One topic with its footnotes; a book's `topics` lists them |
 | `GET /v1/books/:id/pages?from=1&limit=10` | Up to 50 pages of text; follow `nextFrom` |
+| `GET /v1/books/:id/study` | The whole book as the notes app keeps it: texts under permanent keys, shared between books |
 | `GET /v1/books/:id/stream` | The whole book as NDJSON, one page per line |
 | `GET /v1/books/:id/file` | The PDF, with byte ranges |
 | `GET /v1/search?q=&bookId=&limit=&cursor=` | Arabic passages with book, section, pages, references and footnotes |
@@ -31,7 +32,7 @@ Interactive documentation is at `/docs`, its OpenAPI file at `/docs/json`.
 - `"…"` or `«…»`: exactly these words in this order. `-word`: without this word.
 - A hit is a whole passage or an Arabic footnote (`kind`), from the extractor's `passages` table. Printed
   references come with each hit but are not searched themselves.
-- `src/lib/fold.ts` must fold text exactly like the extractor's `to_search`. When one changes, change
+- `packages/reading/src/fold.ts` must fold text exactly like the extractor's `to_search`. When one changes, change
   the other and add a case to `packages/contracts/fixtures/search-folding.json`, which tests both.
 - At most 5,000 matches are ranked per search (`totalIsMinimum` tells). Measured with 20 searches at
   once on a laptop: 30 ms typically for 2,185 passages, 270 ms for 218,500. Beyond that, a search

@@ -8,7 +8,10 @@ search across all of them.
 | [`services/extractor`](services/extractor/README.md) | Python: turns PDFs into text in PostgreSQL. The only writer; owns the database schema |
 | [`apps/api`](apps/api/README.md) | Node (Fastify, TypeScript): the public API for books, pages, PDFs and Arabic search. Read-only |
 | [`apps/web`](apps/web/README.md) | React: the website for readers. Uses only the public API |
+| [`apps/mobile`](apps/mobile/README.md) | React Native: the notes app for iPhone and Android. Works offline |
+| [`apps/notes-api`](apps/notes-api/README.md) | Node: accounts and backup for the notes app, in a database of its own |
 | [`packages/contracts`](packages/contracts/src/index.ts) | The API's JSON shapes and types, shared with the frontend |
+| [`packages/reading`](packages/reading/src/index.ts) | Rules for reading and folding the text, shared by the website, the API and the app |
 | `data/`, `var/`, `secrets/`, `out/` | PDFs, font bank and backups, credentials, generated files. Not in git |
 
 ```bash

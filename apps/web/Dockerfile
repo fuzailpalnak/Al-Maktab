@@ -5,6 +5,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/reading/package.json packages/reading/
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund -w @almaktab/web -w @almaktab/contracts
 COPY packages packages
 COPY apps/web apps/web

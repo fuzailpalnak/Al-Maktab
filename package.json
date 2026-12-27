@@ -7,8 +7,12 @@
   "scripts": {
     "api": "npm run dev -w @almaktab/api",
     "web": "npm run dev -w @almaktab/web",
-    "check": "tsc -p tsconfig.json && npm run check -w @almaktab/web",
+    "notes-api": "npm run dev -w @almaktab/notes-api",
+    "mobile": "npm start -w @almaktab/mobile",
+    "check": "tsc -p tsconfig.json && npm run check -w @almaktab/web && npm run check -w @almaktab/mobile",
     "test": "npm test --workspaces --if-present"
   },
+  "//": "one React for all: React Native works only with the exact version it was built for",
+  "overrides": { "react": "19.3.0", "react-dom": "19.3.0" },
   "devDependencies": { "@types/node": "^24", "@types/pg": "^8.23.1", "typescript": "^7.1.2" }
 }

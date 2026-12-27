@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { PassageRow } from "./study.ts";
 
 /** All of the module's SQL. Named queries are prepared once per connection. */
 
@@ -106,6 +107,18 @@ export class BooksRepository {
                FROM blocks WHERE document_id = $1 AND page_start BETWEEN $2 AND $3
               ORDER BY ordinal`,
       values: [documentId, from, to],
+    });
+    return rows;
+  }
+
+  /** The book's Arabic passages with the permanent text each is a copy of. */
+  async passages(bookId: number): Promise<PassageRow[]> {
+    const { rows } = await this.#db.query<PassageRow>({
+      name: "passages-of-book", values: [bookId],
+      text: `SELECT p.block_ordinals, p.text_id, t.surah, t.ayah_from, t.ayah_to,
+                    ARRAY(SELECT DISTINCT o.work_id FROM passages o WHERE o.text_id = p.text_id ORDER BY 1)::int[] AS books
+               FROM passages p JOIN texts t ON t.id = p.text_id
+              WHERE p.work_id = $1 ORDER BY p.ordinal`,
     });
     return rows;
   }

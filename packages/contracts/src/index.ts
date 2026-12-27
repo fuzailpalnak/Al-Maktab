@@ -168,3 +168,76 @@ export const SearchResult = Type.Object({
   hits: Type.Array(SearchHit),
 });
 export type SearchResult = Static<typeof SearchResult>;
+
+/* --- a whole book for study: what the notes app keeps on the phone --- */
+
+export const StudyLine = Type.Object({
+  text: Type.String({ description: "Without footnote markers and without the reference after it. Notes count its words, split at spaces." }),
+  quiet: Type.Boolean({ description: "Only introduces what follows, such as قال تعالى:" }),
+});
+export type StudyLine = Static<typeof StudyLine>;
+
+export const StudyUnit = Type.Object({
+  key: Type.String({ description: "Permanent. t:… is the same in every book that prints this text; p:… belongs to this book" }),
+  lang: Type.String({ description: "ar, ur or en (Roman Urdu)" }),
+  verse: Type.Union([Type.Object({ surah: Type.Integer(), ayahFrom: Type.Integer(), ayahTo: Type.Integer() }), Type.Null()]),
+  page: Type.Integer(),
+  lines: Type.Array(StudyLine),
+  reference: nullable.string("As printed after the text"),
+  translations: Type.Array(Type.Object({ lang: Type.String(), text: Type.String() })),
+  footnotes: Type.Array(Type.Object({ label: nullable.string(), lang: Type.String(), text: Type.String() })),
+  books: Type.Array(Type.Integer(), { description: "Other books that print this text" }),
+}, { description: "A verse, a hadith, a saying, or a paragraph of the book's own words" });
+export type StudyUnit = Static<typeof StudyUnit>;
+
+export const StudySection = Type.Object({
+  key: Type.String({ description: "Permanent while the title stays the same" }),
+  level: Type.Integer(),
+  title: Title,
+  page: Type.Integer(),
+  units: Type.Array(StudyUnit),
+  lostPages: Type.Array(Type.Integer(), { description: "Pages whose text could not be read" }),
+});
+export type StudySection = Static<typeof StudySection>;
+
+export const StudyBook = Type.Object({ ...bookFields, sections: Type.Array(StudySection) });
+export type StudyBook = Static<typeof StudyBook>;
+
+/* --- notes: what a phone and the notes server (apps/notes-api) tell each other --- */
+
+const Id = Type.String({ minLength: 36, maxLength: 36, pattern: "^[0-9a-f-]{36}$" });
+const Time = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: "Milliseconds since 1970, by the phone's clock" });
+const BookId = Type.Integer({ minimum: 1, maximum: 2 ** 31 - 1 });
+const Position = Type.Unsafe<number | null>({ type: ["integer", "null"], minimum: 0, maximum: 1_000_000 });
+const Rev = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: "The server's count when this was last received; 0 if never sent" });
+
+export const SyncNotebook = Type.Object({
+  id: Id, rev: Rev, deleted: Type.Boolean(), updatedAt: Time,
+  bookId: BookId, professor: Type.String({ minLength: 1, maxLength: 200 }), startedAt: Time,
+});
+export type SyncNotebook = Static<typeof SyncNotebook>;
+export const SyncNote = Type.Object({
+  id: Id, rev: Rev, deleted: Type.Boolean(), updatedAt: Time,
+  notebookId: Id, bookId: BookId, target: Type.String({ minLength: 1, maxLength: 200 }), from: Position, to: Position,
+  quote: Type.String({ maxLength: 20_000 }), heading: Type.String({ maxLength: 1_000 }), body: Type.String({ maxLength: 100_000 }), createdAt: Time,
+});
+export type SyncNote = Static<typeof SyncNote>;
+
+export const SYNC_BATCH = 200;
+export const SyncRequest = Type.Object({
+  since: Type.Integer({ minimum: 0, description: "The `rev` of the last reply; 0 for everything" }),
+  notebooks: Type.Array(SyncNotebook, { maxItems: SYNC_BATCH }), notes: Type.Array(SyncNote, { maxItems: SYNC_BATCH }),
+}, { description: "What changed on the phone since it last synced" });
+export type SyncRequest = Static<typeof SyncRequest>;
+export const SyncReply = Type.Object({
+  rev: Type.Integer({ description: "Pass as `since` next time" }), more: Type.Boolean({ description: "Ask again at once" }),
+  notebooks: Type.Array(SyncNotebook), notes: Type.Array(SyncNote),
+}, { description: "Everything newer than `since`, the phone's own changes among it" });
+export type SyncReply = Static<typeof SyncReply>;
+
+export const Credentials = Type.Object({
+  email: Type.String({ minLength: 3, maxLength: 254, pattern: "^[^\\s@]+@[^\\s@]+$" }), password: Type.String({ minLength: 8, maxLength: 200 }),
+});
+export type Credentials = Static<typeof Credentials>;
+export const Session = Type.Object({ token: Type.String(), userId: Type.String(), email: Type.String() });
+export type Session = Static<typeof Session>;

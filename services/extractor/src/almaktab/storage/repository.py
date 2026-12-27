@@ -10,6 +10,7 @@ import orjson
 import psycopg
 from psycopg.types.json import Jsonb
 
+from ..extract.identity import core, likeness, shingles, verse_of
 from ..extract.model import Annotation, Block, Document, PageBox
 from ..extract.passages import build_passages
 from ..extract.text import to_search
@@ -207,20 +208,48 @@ def _assign_work(conn: psycopg.Connection, source_file_id: int, doc: Document) -
 
 
 def save_passages(conn: psycopg.Connection, work_id: int, document_id: int, blocks: list[Block]) -> int:
-    """Replace the book's passages with those of `blocks`."""
+    """Replace the book's passages with those of `blocks`, each matched to its permanent text."""
     passages = build_passages(blocks)
+    # one book at a time, so that two books being stored together do not both create a text they share
+    conn.execute("SELECT pg_advisory_xact_lock(727003)")
+    text_ids = [
+        _text_id(conn, p.text_search, p.text, [asdict(r) for r in p.references]) if p.kind == "text" else None
+        for p in passages
+    ]
     conn.execute("DELETE FROM passages WHERE work_id = %s", (work_id,))
     with conn.cursor().copy(
         "COPY passages (work_id, ordinal, document_id, kind, section_ordinal, page_start, page_end,"
-        " block_ordinals, footnotes, anchor_ordinal, text, text_search, refs_search, refs) FROM STDIN"
+        " block_ordinals, footnotes, anchor_ordinal, text, text_search, refs_search, refs, text_id) FROM STDIN"
     ) as cp:
-        for p in passages:
+        for p, text_id in zip(passages, text_ids, strict=True):
             cp.write_row((
                 work_id, p.ordinal, document_id, p.kind, p.section, p.page_start, p.page_end,
                 p.blocks, p.footnotes, p.anchor, p.text, p.text_search, p.refs_search,
-                orjson.dumps([asdict(r) for r in p.references]).decode(),
+                orjson.dumps([asdict(r) for r in p.references]).decode(), text_id,
             ))
     return len(passages)
+
+
+def _text_id(conn: psycopg.Connection, folded: str, text: str, references: list[dict]) -> int:
+    """The id of the text this passage is a copy of; a new one if no book has printed it before."""
+    words, verse = core(folded), verse_of(references, text)
+    own = shingles(words)
+    best, best_score = None, 0.0
+    for t in conn.execute(
+        "SELECT id, surah, ayah_from, ayah_to, shingles FROM texts WHERE shingles && %s::bigint[] ORDER BY id", (own,)
+    ):
+        same_verse = verse is not None and (t["surah"], t["ayah_from"], t["ayah_to"]) == (
+            verse.surah, verse.ayah_from, verse.ayah_to)
+        score = likeness(set(own), set(t["shingles"]), same_verse)
+        if score > best_score:
+            best, best_score = t["id"], score
+    if best is not None:
+        return best
+    return conn.execute(
+        """INSERT INTO texts (surah, ayah_from, ayah_to, words, shingles)
+           VALUES (%s, %s, %s, %s, %s) RETURNING id""",
+        (*((verse.surah, verse.ayah_from, verse.ayah_to) if verse else (None, None, None)), words, own),
+    ).fetchone()["id"]
 
 
 def rebuild_passages(conn: psycopg.Connection) -> dict[str, int]:

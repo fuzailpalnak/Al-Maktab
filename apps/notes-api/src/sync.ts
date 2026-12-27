@@ -1,0 +1,78 @@
+import { createHash } from "node:crypto";
+import { SYNC_BATCH, type SyncNote, type SyncNotebook, type SyncReply, type SyncRequest } from "@almaktab/contracts";
+import type pg from "pg";
+
+const NOTEBOOK = `id, rev, deleted, updated_at AS "updatedAt", book_id AS "bookId", professor, started_at AS "startedAt"`;
+const NOTE = `id, rev, deleted, updated_at AS "updatedAt", notebook_id AS "notebookId", book_id AS "bookId", target,
+              word_from AS "from", word_to AS "to", quote, heading, body, created_at AS "createdAt"`;
+
+/** The second version of a note gets an id made from what it says: sending it twice makes one copy, not two. */
+function copyId(note: SyncNote): string {
+  const h = createHash("sha256").update(`${note.id}\n${note.body}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/**
+ * Takes in what changed on a phone and answers with what it has not seen. A note changed on two phones
+ * is never overwritten: the first version stays and the second is kept beside it as a note of its own.
+ * An edit is worth more than a deletion made without knowing of it.
+ */
+export async function sync(db: pg.Pool, userId: string, request: SyncRequest): Promise<SyncReply> {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: [user] } = await client.query<{ rev: number }>("SELECT rev FROM users WHERE id = $1 FOR UPDATE", [userId]);
+    let rev = user!.rev;
+
+    if (request.notebooks.length) {
+      const known = new Map((await client.query<SyncNotebook>(`SELECT ${NOTEBOOK} FROM notebooks WHERE user_id = $1 AND id = ANY($2)`, [userId, request.notebooks.map((n) => n.id)])).rows.map((r) => [r.id, r]));
+      for (const n of request.notebooks) {
+        const old = known.get(n.id);
+        // a notebook is only a name and a date: the later change stands
+        if (old && old.rev > n.rev && old.updatedAt >= n.updatedAt) continue;
+        await client.query(`INSERT INTO notebooks (user_id, id, rev, deleted, updated_at, book_id, professor, started_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          ON CONFLICT (user_id, id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, updated_at = excluded.updated_at, professor = excluded.professor`,
+        [userId, n.id, ++rev, n.deleted, n.updatedAt, n.bookId, n.professor, n.startedAt]);
+      }
+    }
+
+    if (request.notes.length) {
+      const write = (n: SyncNote) => client.query(`
+        INSERT INTO notes (user_id, id, rev, deleted, updated_at, notebook_id, book_id, target, word_from, word_to, quote, heading, body, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        ON CONFLICT (user_id, id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, updated_at = excluded.updated_at, body = excluded.body`,
+      [userId, n.id, ++rev, n.deleted, n.updatedAt, n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, n.createdAt]);
+      const known = new Map((await client.query<SyncNote>(`SELECT ${NOTE} FROM notes WHERE user_id = $1 AND id = ANY($2)`,
+        [userId, request.notes.flatMap((n) => [n.id, copyId(n)])])).rows.map((r) => [r.id, r]));
+      for (const n of request.notes) {
+        const old = known.get(n.id);
+        const unseen = old && old.rev > n.rev; // changed elsewhere since this phone last looked
+        if (unseen && (n.deleted || (!old.deleted && old.body === n.body))) continue;
+        if (unseen && !old.deleted) {
+          const id = copyId(n);
+          if (!known.has(id)) await write({ ...n, id });
+        } else await write(n);
+      }
+    }
+    if (rev !== user!.rev) await client.query("UPDATE users SET rev = $2 WHERE id = $1", [userId, rev]);
+
+    const above = [userId, request.since, SYNC_BATCH + 1];
+    const notebooks = (await client.query<SyncNotebook>(`SELECT ${NOTEBOOK} FROM notebooks WHERE user_id = $1 AND rev > $2 ORDER BY rev LIMIT $3`, above)).rows;
+    const notes = (await client.query<SyncNote>(`SELECT ${NOTE} FROM notes WHERE user_id = $1 AND rev > $2 ORDER BY rev LIMIT $3`, above)).rows;
+    // what became of everything this phone sent, also where another version stood
+    const sent = async <T extends { id: string }>(columns: string, table: string, rows: { id: string }[]) =>
+      rows.length ? (await client.query<T>(`SELECT ${columns} FROM ${table} WHERE user_id = $1 AND id = ANY($2)`, [userId, rows.map((r) => r.id)])).rows : [];
+    const ownNotebooks = await sent<SyncNotebook>(NOTEBOOK, "notebooks", request.notebooks), ownNotes = await sent<SyncNote>(NOTE, "notes", request.notes);
+    await client.query("COMMIT");
+    // one line through both kinds: nothing beyond it is sent, so nothing is skipped next time
+    const revs = [...notebooks, ...notes].map((r) => r.rev).sort((a, b) => a - b), more = revs.length > SYNC_BATCH;
+    const upTo = more ? revs[SYNC_BATCH - 1]! : rev;
+    const reply = <T extends { id: string; rev: number }>(news: T[], own: T[]) => [...new Map([...news.filter((r) => r.rev <= upTo), ...own].map((r) => [r.id, r])).values()];
+    return { rev: upTo, more, notebooks: reply(notebooks, ownNotebooks), notes: reply(notes, ownNotes) };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}

@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { ApiError, BookDetail, BookList, PageWindow, Topic } from "@almaktab/contracts";
+import { ApiError, BookDetail, BookList, PageWindow, StudyBook, Topic } from "@almaktab/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import Type from "typebox";
@@ -85,6 +85,18 @@ export const bookRoutes: FastifyPluginAsyncTypebox<{ books: BooksService }> = as
     const book = await findBook(books, id);
     if (notModified(request, untyped(reply), book, `topic-${section}`)) return untyped(reply).code(304).send();
     return books.topic(book, section);
+  });
+
+  app.get("/books/:id/study", {
+    schema: {
+      tags: ["books"], summary: "The whole book for taking notes",
+      description: "Sections of texts under permanent keys. The same verse or hadith has the same key in every book.",
+      params: BookParams, response: { 200: StudyBook, 404: ApiError },
+    },
+  }, async (request, reply) => {
+    const book = await findBook(books, request.params.id);
+    reply.header("cache-control", "public, max-age=300");
+    return books.study(book);
   });
 
   app.get("/books/:id/stream", {

@@ -77,7 +77,7 @@ export interface Laid {
 const PART = 1000;
 
 /** The number printed at the foot of a page, stored as a line of text. The top of a topic says which pages it is on. */
-const isPageNumber = (b: Block) => b.kind === "paragraph" && b.lang === "und" && /^\s*\d+\s*$/.test(b.text);
+export const isPageNumber = (b: Block) => b.kind === "paragraph" && b.lang === "und" && /^\s*\d+\s*$/.test(b.text);
 
 export function layOut(topic: Pick<Topic, "id" | "blocks" | "footnotes" | "lostPages">): Laid {
   const blocks = topic.blocks.filter((b) => !isPageNumber(b));

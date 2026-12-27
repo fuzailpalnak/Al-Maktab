@@ -1,12 +1,10 @@
 /** Working with the books' text. Nothing here touches the page, so the tests run it directly. */
 import type { Block, SearchHit, Title, TocEntry } from "@almaktab/contracts";
+import { isQuiet, withoutBullet, withoutHarakat } from "@almaktab/reading";
 
 export interface Span { start: number; end: number }
 
-/** Without harakat. Offsets no longer fit afterwards: cut the text first. */
-export const withoutHarakat = (text: string) => text.replace(/[\u064B-\u0652\u0670]/g, "");
-
-export const withoutBullet = (text: string) => text.replace(/^[•●▪◦*\p{So}\s]+(?=\S)/u, "");
+export { isQuiet, withoutBullet, withoutHarakat };
 
 export interface Shown { text: string; lang: "ur" | "ar" | "ur-Latn" }
 /** The title in Urdu or Arabic letters, and the one in Roman letters; the file's name if a book has neither. */
@@ -34,8 +32,6 @@ export function titleMatches(title: Title, name: string, typed: string): boolean
 export const asPhrase = (words: string) => `"${words.replace(/["“”«»]/g, " ").trim()}"`;
 export const phraseIn = (q: string) => /^"([^"]+)"$/.exec(q)?.[1] ?? null;
 
-/** A line that only introduces what follows, or only says where it is from. */
-export const isQuiet = (text: string) => text.length < 60 && (/:\s*$/.test(text) || /^\s*[[(]/.test(text));
 
 export type Piece =
   | { kind: "text" | "reference"; text: string }

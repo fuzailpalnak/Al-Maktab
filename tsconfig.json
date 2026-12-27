@@ -5,5 +5,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true
   },
-  "include": ["apps/api/src", "apps/api/test", "packages/*/src"]
+  "include": ["apps/api/src", "apps/api/test", "apps/notes-api/src", "apps/notes-api/test", "packages/*/src"]
 }

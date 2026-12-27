@@ -233,6 +233,8 @@ This service is the only writer and owns the schema. Other services read.
 - `works`: the books. **Use `works.id` in links**: it never changes, while document ids change on
   every re-extraction. `current_document_id` is the text to show. Titles per script are entered by
   hand (NULL = not given). Files with identical bytes share one book; an updated file keeps its book.
+- `texts`: one permanent id for each verse, hadith or saying, whichever books print it (`extract/identity.py`). A passage
+  finds its text by its wording each time passages are rebuilt. Never delete rows: readers' notes hang on these ids.
 - `passages`: what Arabic search runs on (`extract/passages.py`). The books print one hadith as
   several short blocks with the reference on its own line; a passage joins them, with its
   references (`extract/references.py`: work, volume, page, number, grade), pages, and footnotes.

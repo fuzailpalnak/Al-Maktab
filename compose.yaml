@@ -62,13 +62,40 @@ services:
     image: almaktab-library-api:dev
     environment:
       ALMAKTAB_API_DATABASE_URL: postgresql://almaktab_reader:${ALMAKTAB_READER_PASSWORD:-almaktab_reader}@db:5432/almaktab
-      ALMAKTAB_API_CORS_ORIGINS: ${ALMAKTAB_API_CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      ALMAKTAB_API_CORS_ORIGINS: ${ALMAKTAB_API_CORS_ORIGINS:-http://localhost:3000,http://localhost:5173,http://localhost:8081}
     ports:
       - "4000:4000"
     volumes:
       - ./data:/data:ro
     depends_on:
       migrate:
+        condition: service_completed_successfully
+
+  # People's notes (apps/notes-api): accounts and sync, in a database of their own.
+  notes-setup:
+    build: &notes
+      context: .
+      dockerfile: apps/notes-api/Dockerfile
+    image: almaktab-notes-api:dev
+    command: ["node", "apps/notes-api/src/setup.ts"]
+    restart: "no"
+    environment:
+      ALMAKTAB_NOTES_DATABASE_URL: postgresql://almaktab_notes:${ALMAKTAB_NOTES_PASSWORD:-almaktab_notes}@db:5432/almaktab_notes
+      ALMAKTAB_NOTES_ADMIN_URL: postgresql://almaktab:almaktab@db:5432/almaktab
+    depends_on:
+      db:
+        condition: service_healthy
+
+  notes-api:
+    build: *notes
+    image: almaktab-notes-api:dev
+    environment:
+      ALMAKTAB_NOTES_DATABASE_URL: postgresql://almaktab_notes:${ALMAKTAB_NOTES_PASSWORD:-almaktab_notes}@db:5432/almaktab_notes
+      ALMAKTAB_NOTES_CORS_ORIGINS: ${ALMAKTAB_NOTES_CORS_ORIGINS:-http://localhost:8081}
+    ports:
+      - "4100:4100"
+    depends_on:
+      notes-setup:
         condition: service_completed_successfully
 
   # What readers open: the web app (apps/web), which passes /v1 on to library-api.

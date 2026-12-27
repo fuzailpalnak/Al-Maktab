@@ -49,7 +49,7 @@ Classical print: ink on paper, square corners, visible rules. The tokens are at 
 - The place in each book and the display settings stay in the browser (`localStorage`); there are no accounts.
 - The API says which sections are topics (`topics` of a book). A chapter that is only a title opens with its
   first topic. A page whose text could not be read shows the printed page instead; pdf.js loads only then.
-- `src/lib/passages.ts` holds the rules that group blocks into passages and passages into parts. With both
+- `src/lib/passages.ts` (now in `packages/reading`) holds the rules that group blocks into passages and passages into parts. With both
   translations on, every block of a book is shown, except the page numbers printed at the foot of its pages; `test/passages.test.ts` covers the odd cases.
 - The reading themes (paper, sepia, night ink) apply only in the reader; `public/theme.js` sets them before the first paint.
 - `/` goes to the search field of a screen; in the reader `/` and Ctrl/⌘F search the book, and a second Ctrl/⌘F is the browser's own.

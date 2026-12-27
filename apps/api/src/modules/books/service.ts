@@ -1,7 +1,8 @@
-import type { Block, BookDetail, BookList, Footnote, Page, PageWindow, Topic } from "@almaktab/contracts";
+import type { Block, BookDetail, BookList, Footnote, Page, PageWindow, StudyBook, Topic } from "@almaktab/contracts";
 import { NotFound } from "../../lib/errors.ts";
 import { toBlock, toBook, toFootnote, toPages, toToc } from "./mapper.ts";
 import type { BookRow, BooksRepository } from "./repository.ts";
+import { toStudy } from "./study.ts";
 
 const STREAM_BATCH = 25; // pages read from the database at a time
 
@@ -34,6 +35,15 @@ export class BooksService {
   async detail(book: BookRow): Promise<BookDetail> {
     const sections = await this.#repo.sections(book.document_id);
     return { ...toBook(book), toc: toToc(sections), topics: await this.#topics(book, sections.at(-1)?.ordinal ?? 0) };
+  }
+
+  /** The whole book for the notes app, which reads it offline. */
+  async study(book: BookRow): Promise<StudyBook> {
+    const sections = await this.#repo.sections(book.document_id);
+    const [rows, passages] = await Promise.all([
+      this.#repo.sectionBlocks(book.document_id, 0, sections.at(-1)?.ordinal ?? 0), this.#repo.passages(book.id),
+    ]);
+    return { ...toBook(book), sections: toStudy(book.id, book.page_count, rows, sections, passages, book.pages_lost) };
   }
 
   /** The topic in which `section` is read: itself, or the next one when it is only a title. */

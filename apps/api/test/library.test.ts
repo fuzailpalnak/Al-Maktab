@@ -203,6 +203,15 @@ describe("library", { skip: reachable ? false : "database not reachable" }, () =
     }
     assert.equal((await app.inject("/v1/books")).statusCode, 200); // more leavers than pool connections
   });
+
+  test("without the originals no book claims one, and its address is unknown", async () => {
+    const app = await buildApp({ ...settings, filesRoot: null, docs: false });
+    const { books } = (await app.inject("/v1/books?limit=200")).json<BookList>();
+    assert.ok(books.length > 0 && books.every((b) => !b.hasPdf));
+    assert.equal((await app.inject(`/v1/books/${books[0]!.id}`)).json<BookDetail>().hasPdf, false);
+    assert.equal((await app.inject(`/v1/books/${books[0]!.id}/file`)).statusCode, 404);
+    await app.close();
+  });
 });
 
 test("without a database the API says so and leaks nothing", async () => {

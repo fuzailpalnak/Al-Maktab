@@ -10,10 +10,11 @@
     "notes-api": "npm run dev -w @almaktab/notes-api",
     "mobile": "npm start -w @almaktab/mobile",
     "live": "node scripts/live.ts",
+    "deploy": "node scripts/deploy.ts",
     "check": "tsc -p tsconfig.json && npm run check -w @almaktab/web && npm run check -w @almaktab/mobile",
     "test": "npm test --workspaces --if-present"
   },
   "//": "one React for all: React Native works only with the exact version it was built for",
   "overrides": { "react": "19.3.0", "react-dom": "19.3.0" },
-  "devDependencies": { "@types/node": "^24", "@types/pg": "^8.23.1", "typescript": "^7.1.2" }
+  "devDependencies": { "@types/node": "^24", "@types/pg": "^8.23.1", "esbuild": "^0.28.2", "typescript": "^7.1.2", "wrangler": "^4.177.0" }
 }

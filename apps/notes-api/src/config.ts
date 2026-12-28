@@ -13,8 +13,9 @@ export const config = {
   databaseUrl: env("DATABASE_URL", "postgresql://almaktab_notes:almaktab_notes@localhost:5433/almaktab_notes"),
   dbPoolMax: int("DB_POOL_MAX", 10),
   corsOrigins: env("CORS_ORIGINS", "").split(",").map((s) => s.trim()).filter(Boolean),
-  /** Behind a proxy, so that the limit on sign-in attempts counts people and not the proxy. */
-  trustProxy: env("TRUST_PROXY", "") === "true",
+  /** How many proxies stand in front, so that the limit on sign-in attempts counts people and not the proxy.
+   *  A number and not "all": what comes before our own proxy's entry is written by the visitor. */
+  trustProxy: int("TRUST_PROXY", 0),
   signInsPerMinute: int("SIGN_INS_PER_MINUTE", 10),
   logLevel: env("LOG_LEVEL", "info"),
 };

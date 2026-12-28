@@ -5,10 +5,11 @@ import type { BlockRow, BookRow, SectionRow } from "./repository.ts";
 type Titles = Pick<SectionRow, "title_ur" | "title_ar" | "title_roman">;
 export const toTitle = (row: Titles): Title => ({ ur: row.title_ur, ar: row.title_ar, roman: row.title_roman });
 
-export function toBook(row: BookRow): Book {
+/** `pdfs`: whether this server has the originals. */
+export function toBook(row: BookRow, pdfs: boolean): Book {
   return {
     id: row.id, title: toTitle(row), name: row.name, author: row.author, kind: row.kind,
-    pageCount: row.page_count, edition: row.document_id, hasPdf: row.source === "local",
+    pageCount: row.page_count, edition: row.document_id, hasPdf: pdfs && row.source === "local",
   };
 }
 

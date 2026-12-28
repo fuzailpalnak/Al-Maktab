@@ -17,9 +17,11 @@ function linkByLabel(blocks: Block[], footnotes: Footnote[]): void {
 
 export class BooksService {
   readonly #repo: BooksRepository;
+  readonly #pdfs: boolean;
 
-  constructor(repo: BooksRepository) {
+  constructor(repo: BooksRepository, pdfs: boolean) {
     this.#repo = repo;
+    this.#pdfs = pdfs;
   }
 
   find(id: number): Promise<BookRow | undefined> {
@@ -28,13 +30,13 @@ export class BooksService {
 
   async list(after: number, limit: number): Promise<BookList> {
     const rows = await this.#repo.list(after, limit + 1);
-    const books = rows.slice(0, limit).map(toBook);
+    const books = rows.slice(0, limit).map((row) => toBook(row, this.#pdfs));
     return { books, nextAfter: rows.length > limit ? books.at(-1)!.id : null };
   }
 
   async detail(book: BookRow): Promise<BookDetail> {
     const sections = await this.#repo.sections(book.document_id);
-    return { ...toBook(book), toc: toToc(sections), topics: await this.#topics(book, sections.at(-1)?.ordinal ?? 0) };
+    return { ...toBook(book, this.#pdfs), toc: toToc(sections), topics: await this.#topics(book, sections.at(-1)?.ordinal ?? 0) };
   }
 
   /** The whole book for the notes app, which reads it offline. */
@@ -43,7 +45,7 @@ export class BooksService {
     const [rows, passages] = await Promise.all([
       this.#repo.sectionBlocks(book.document_id, 0, sections.at(-1)?.ordinal ?? 0), this.#repo.passages(book.id),
     ]);
-    return { ...toBook(book), sections: toStudy(book.id, book.page_count, rows, sections, passages, book.pages_lost) };
+    return { ...toBook(book, this.#pdfs), sections: toStudy(book.id, book.page_count, rows, sections, passages, book.pages_lost) };
   }
 
   /** The topic in which `section` is read: itself, or the next one when it is only a title. */

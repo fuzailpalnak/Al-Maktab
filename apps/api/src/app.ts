@@ -4,8 +4,6 @@ import compress from "@fastify/compress";
 import cors from "@fastify/cors";
 import etag from "@fastify/etag";
 import fastifyStatic from "@fastify/static";
-import swagger from "@fastify/swagger";
-import swaggerUi from "@fastify/swagger-ui";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import Fastify, { type FastifyError } from "fastify";
 import type { Config } from "./config.ts";
@@ -53,16 +51,20 @@ export async function buildApp(config: Config) {
     },
   });
   await app.register(etag, { weak: true });
-  await app.register(fastifyStatic, { root: config.filesRoot, serve: false });
-  await app.register(swagger, {
-    openapi: { info: { title: "Al-Maktab API", version: "1", description: "Books, their text page by page, the original PDFs, and Arabic search." } },
-  });
-  await app.register(swaggerUi, { routePrefix: "/docs" });
+  if (config.docs) { // loaded only here: it brings files of its own, which the packed version leaves out
+    await app.register((await import("@fastify/swagger")).default, {
+      openapi: { info: { title: "Al-Maktab API", version: "1", description: "Books, their text page by page, the original PDFs, and Arabic search." } },
+    });
+    await app.register((await import("@fastify/swagger-ui")).default, { routePrefix: "/docs" });
+  }
 
-  const books = new BooksService(new BooksRepository(db));
+  const books = new BooksService(new BooksRepository(db), config.filesRoot !== null);
   await app.register(healthRoutes, { db });
   await app.register(bookRoutes, { prefix: "/v1", books });
-  await app.register(fileRoutes, { prefix: "/v1", books, root: config.filesRoot });
+  if (config.filesRoot !== null) {
+    await app.register(fastifyStatic, { root: config.filesRoot, serve: false });
+    await app.register(fileRoutes, { prefix: "/v1", books, root: config.filesRoot });
+  }
   await app.register(searchRoutes, { prefix: "/v1", search: new SearchService(new SearchRepository(db)) });
   return app;
 }

@@ -224,6 +224,8 @@ export const SyncNote = Type.Object({
 export type SyncNote = Static<typeof SyncNote>;
 
 export const SYNC_BATCH = 200;
+/** Notes of about this many bytes go in one message, each way: a host may refuse one above 4.5 MB (Vercel does). */
+export const SYNC_BYTES = 1_500_000;
 export const SyncRequest = Type.Object({
   since: Type.Integer({ minimum: 0, description: "The `rev` of the last reply; 0 for everything" }),
   notebooks: Type.Array(SyncNotebook, { maxItems: SYNC_BATCH }), notes: Type.Array(SyncNote, { maxItems: SYNC_BATCH }),

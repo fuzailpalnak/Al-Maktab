@@ -7,7 +7,9 @@ export type Post = <T>(path: string, body: unknown, token?: string) => Promise<T
 export interface Vault { read(): Promise<Session | null>; write(session: Session | null): Promise<void> }
 export type SyncState = { session: Session | null; busy: boolean; /** Why the last try failed */ error: string; at: number | null };
 
-const BATCH = 200;
+const BATCH = 200, BYTES = 1_500_000; // as SYNC_BATCH and SYNC_BYTES in the contracts, which are not loaded on the phone
+/** At most, an Arabic letter being two bytes and a few signs three. */
+const bytes = (n: SyncNote) => 600 + 3 * (n.quote.length + n.heading.length + n.body.length);
 type Flags = { deleted: number; dirty: number };
 
 const notebooks = {
@@ -112,7 +114,10 @@ export class Sync {
       const since = await this.#store.recall<number>("since") ?? 0;
       const read = async <T>(kind: Kind<T>) => (await db.all<T & Flags>(`${kind.select} WHERE dirty = 1 ORDER BY updated_at LIMIT ${BATCH}`))
         .map(({ dirty: _, ...row }) => ({ ...row, deleted: !!row.deleted }) as unknown as T);
-      const body: SyncRequest = { since, notebooks: await read(notebooks), notes: await read(notes) };
+      const waiting = await read(notes);
+      let size = 0;
+      const fitting = waiting.filter((n, i) => (size += bytes(n)) <= BYTES || i === 0);
+      const body: SyncRequest = { since, notebooks: await read(notebooks), notes: fitting };
       const reply = await this.#post<SyncReply>("/v1/sync", body, token);
       await db.transaction(async (sql) => {
         for (const n of reply.notebooks) await take(sql, notebooks, n, body.notebooks.find((x) => x.id === n.id));
@@ -121,7 +126,7 @@ export class Sync {
         await this.#store.remember("since", reply.rev, sql);
       });
       if (reply.notebooks.length || reply.notes.length) this.#store.changed();
-      more = reply.more || body.notes.length === BATCH || body.notebooks.length === BATCH;
+      more = reply.more || waiting.length === BATCH || fitting.length < waiting.length || body.notebooks.length === BATCH;
     }
   }
 }

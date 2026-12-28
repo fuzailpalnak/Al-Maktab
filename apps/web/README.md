@@ -55,3 +55,5 @@ Classical print: ink on paper, square corners, visible rules. The tokens are at 
 - `/` goes to the search field of a screen; in the reader `/` and Ctrl/⌘F search the book, and a second Ctrl/⌘F is the browser's own.
 - Footnotes are CSS floats in the margin, so those that would collide move down by themselves.
 - Titles come from `almaktab books <id> --title-ur … --title-roman …`; without them the file's name shows.
+
+Live it runs on Cloudflare: `worker/index.ts` and `wrangler.jsonc` do there what `nginx.conf` does in Docker.

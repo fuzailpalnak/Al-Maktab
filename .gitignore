@@ -4,6 +4,7 @@ __pycache__/
 out/
 .env
 .env.live
+.wrangler/
 secrets/*
 !secrets/.gitignore
 var/

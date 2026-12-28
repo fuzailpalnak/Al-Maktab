@@ -16,6 +16,6 @@ npm test -w @almaktab/notes-api       # two phones against the server, in a data
 ```
 
 - **Back up this database.** Books can be extracted again; notes cannot. Live: `npm run live backup`.
-- **Before it is public:** https in front, `ALMAKTAB_NOTES_PASSWORD` set, `ALMAKTAB_NOTES_TRUST_PROXY=true` behind a proxy.
+- **Before it is public:** https in front, `ALMAKTAB_NOTES_PASSWORD` set, `ALMAKTAB_NOTES_TRUST_PROXY=1` behind one proxy.
 - There is no way yet to reset a forgotten password: that needs a service that sends email.
 - Every change takes the next number of its owner's count (`users.rev`); phones ask for what is above the last they saw.

@@ -40,3 +40,24 @@ npm run live -- extractor worker --once   # ... and their extraction
   `/health/live`; `/health/ready` asks the database and would keep it awake.
 - Restore into an empty database: `pg_restore --no-owner --no-comments --single-transaction --exit-on-error -d <connection string> <file>`
   (the logins `almaktab_reader` or `almaktab_notes` must exist first).
+
+## Hosting (free plans, no card)
+
+| Part | Where | Stays free within |
+|---|---|---|
+| Library and notes backends | Vercel Hobby, Singapore. Each packed into one file from `src/vercel.ts` | 1 million requests, 4 hours of computing and 100 GB of traffic a month |
+| Website | Cloudflare Workers. `apps/web/worker` sends `/v1` on to the library backend | 100,000 `/v1` requests a day |
+
+Once: make both accounts, then `npx vercel login` and `npx wrangler login`.
+
+```bash
+npm run deploy backends   # packs, sends and checks both; again after every change to them
+npm run deploy website    # from here on the library is public
+npm run live mobile       # the app on your phone, with the live library and notes
+```
+
+- **Vercel Hobby is for non-commercial use only.** Before the project earns money in any way: `npm run deploy google` puts
+  the backends on Google Cloud Run instead. That needs `gcloud`, a project with billing (a card), and its id as `GOOGLE_PROJECT` in `.env.live`.
+- **The backends and the website can be opened by anyone who has their address.**
+- The PDFs are not online (`ALMAKTAB_API_FILES_ROOT=none`): the website then leaves out the printed pages, and says so where a page's text could not be read.
+- Vercel takes messages up to 4.5 MB; `SYNC_BYTES` keeps the notes backup below that.

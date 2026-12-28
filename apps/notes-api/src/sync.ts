@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { SYNC_BATCH, type SyncNote, type SyncNotebook, type SyncReply, type SyncRequest } from "@almaktab/contracts";
+import { SYNC_BATCH, SYNC_BYTES, type SyncNote, type SyncNotebook, type SyncReply, type SyncRequest } from "@almaktab/contracts";
 import type pg from "pg";
 
 const NOTEBOOK = `id, rev, deleted, updated_at AS "updatedAt", book_id AS "bookId", professor, started_at AS "startedAt"`;
@@ -11,6 +11,9 @@ function copyId(note: SyncNote): string {
   const h = createHash("sha256").update(`${note.id}\n${note.body}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
+
+/** At most, an Arabic letter being two bytes and a few signs three. */
+const bytes = (r: SyncNotebook | SyncNote) => 600 + ("body" in r ? 3 * (r.quote.length + r.heading.length + r.body.length) : 0);
 
 /**
  * Takes in what changed on a phone and answers with what it has not seen. A note changed on two phones
@@ -65,8 +68,10 @@ export async function sync(db: pg.Pool, userId: string, request: SyncRequest): P
     const ownNotebooks = await sent<SyncNotebook>(NOTEBOOK, "notebooks", request.notebooks), ownNotes = await sent<SyncNote>(NOTE, "notes", request.notes);
     await client.query("COMMIT");
     // one line through both kinds: nothing beyond it is sent, so nothing is skipped next time
-    const revs = [...notebooks, ...notes].map((r) => r.rev).sort((a, b) => a - b), more = revs.length > SYNC_BATCH;
-    const upTo = more ? revs[SYNC_BATCH - 1]! : rev;
+    const line = [...notebooks, ...notes].sort((a, b) => a.rev - b.rev);
+    let size = 0;
+    const over = line.findIndex((r, i) => i === SYNC_BATCH || ((size += bytes(r)) > SYNC_BYTES && i > 0)), more = over > 0;
+    const upTo = more ? line[over - 1]!.rev : rev;
     const reply = <T extends { id: string; rev: number }>(news: T[], own: T[]) => [...new Map([...news.filter((r) => r.rev <= upTo), ...own].map((r) => [r.id, r])).values()];
     return { rev: upTo, more, notebooks: reply(notebooks, ownNotebooks), notes: reply(notes, ownNotes) };
   } catch (error) {

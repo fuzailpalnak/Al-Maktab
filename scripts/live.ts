@@ -1,30 +1,13 @@
 /** The live databases (Neon): `npm run live <command>`. Settings are in .env.live, see .env.live.example. */
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { parseEnv } from "node:util";
 import pg from "pg";
+import { need, remember, root, settings, Stop } from "./settings.ts";
 
-const root = resolve(import.meta.dirname, "..");
-const file = resolve(root, process.env["LIVE_ENV_FILE"] ?? ".env.live");
 const backups = resolve(root, process.env["LIVE_BACKUPS"] ?? "var/backups/live");
 const here = { books: "postgresql://almaktab:almaktab@localhost:5433/almaktab", notes: process.env["LIVE_NOTES_FROM"] ?? "postgresql://almaktab_notes:almaktab_notes@localhost:5433/almaktab_notes" };
-
-class Stop extends Error {}
-const settings: Record<string, string | undefined> = existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : {};
-function need(name: string): string {
-  const value = settings[name];
-  if (!value) throw new Stop(`${name} is empty in ${file}`);
-  return value;
-}
-function remember(name: string, value: string): void {
-  const text = readFileSync(file, "utf8"), line = `${name}=${value}`;
-  const known = new RegExp(`^${name}=.*$`, "m");
-  writeFileSync(file, known.test(text) ? text.replace(known, () => line) : `${text.trimEnd()}\n${line}\n`, { mode: 0o600 });
-  chmodSync(file, 0o600);
-  settings[name] = value;
-}
 
 /** Straight to the database, not through Neon's pooler (dumps and locks need that), with its certificate checked. */
 function direct(source: string, change: { user?: string; password?: string } = {}): string {
@@ -174,13 +157,17 @@ function extractor(args: string[]): void {
     { ALMAKTAB_DATABASE_URL: url.href, ALMAKTAB_READER_PASSWORD: need("ALMAKTAB_READER_PASSWORD") });
 }
 
+/** The app on your phone (Expo Go) with the live library and notes instead of this computer's. */
+const mobile = () => run("npm", ["run", "mobile"], { EXPO_PUBLIC_LIBRARY_URL: need("LIVE_LIBRARY_URL"), EXPO_PUBLIC_NOTES_URL: need("LIVE_NOTES_URL") });
+
 const [command, ...rest] = process.argv.slice(2);
 try {
   if (command === "setup") await setup();
   else if (command === "check") await check();
   else if (command === "backup") await backup();
   else if (command === "extractor" && rest.length) extractor(rest);
-  else throw new Stop("npm run live setup | check | backup | extractor <command>");
+  else if (command === "mobile") mobile();
+  else throw new Stop("npm run live setup | check | backup | extractor <command> | mobile");
 } catch (error) {
   // Database errors are shown by their message only: the full error can carry the connection.
   console.error(error instanceof Error ? error.message || (error as { code?: string }).code : error);

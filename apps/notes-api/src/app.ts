@@ -19,7 +19,7 @@ const refuse = (statusCode: number, message: string) => Object.assign(new Error(
 /** Builds the server without listening, so tests can call it directly. */
 export async function buildApp(config: Config) {
   const app = Fastify({
-    logger: { level: config.logLevel }, trustProxy: config.trustProxy, bodyLimit: 32 * 1024 * 1024,
+    logger: { level: config.logLevel }, trustProxy: (_address, hop) => hop < config.trustProxy, bodyLimit: 32 * 1024 * 1024,
   }).withTypeProvider<TypeBoxTypeProvider>();
   const db = new pg.Pool({ connectionString: config.databaseUrl, max: config.dbPoolMax, connectionTimeoutMillis: 10_000, statement_timeout: 15_000, application_name: "almaktab-notes" });
   db.on("error", (error) => app.log.error(error, "idle database connection failed"));

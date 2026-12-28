@@ -166,3 +166,22 @@ test("sign-ins are limited", async () => {
   await strict.close();
   assert.deepEqual(codes, [401, 401, 429]);
 });
+
+test("very long notes travel in messages a host accepts, and none is missed", async () => {
+  let largest = 0;
+  const weighed: Post = async <T>(path: string, body: unknown, token?: string) => {
+    const reply = await post<T>(path, body, token);
+    for (const x of [body, reply]) largest = Math.max(largest, Buffer.byteLength(JSON.stringify(x)));
+    return reply;
+  };
+  const who = person(), a = await phone(weighed), b = await phone(weighed), nb = await a.store.start(5, "X");
+  const long = Array.from({ length: 60 }, (_, i) => `${i} ${"نص ".repeat(30_000)}`.slice(0, 90_000)); // some 10 MB
+  for (const body of long) await write(a, nb, body);
+  await a.sync.signIn(who, true);
+  assert.equal(a.sync.state.error, "");
+  assert.equal(await a.sync.waiting(), 0);
+  await b.sync.signIn(who, false);
+  assert.equal(b.sync.state.error, "");
+  assert.deepEqual(await bodies(b), [...long].sort());
+  assert.ok(largest < 4_500_000, `the largest message had ${largest} bytes`);
+});

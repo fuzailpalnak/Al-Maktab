@@ -76,7 +76,7 @@ export class Sync {
   async #forget() {
     await this.#vault.write(null);
     await this.#store.db.transaction(async (sql) => {
-      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM meta WHERE key IN ('since', 'synced', 'last') OR key LIKE 'draft:%'");
+      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM meta WHERE key IN ('since', 'synced', 'last', 'searched') OR key LIKE 'draft:%'");
     });
     this.#set({ session: null, at: null, error: "" });
     this.#store.changed();

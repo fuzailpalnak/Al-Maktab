@@ -1,10 +1,11 @@
 import { Text, View } from "react-native";
 import { initial } from "../study/names.ts";
 import { Star, T } from "./parts.tsx";
-import { color, script } from "./theme.ts";
+import { script, useColor } from "./theme.ts";
 
 /** A note that can only be read. */
 export function NoteLine({ who, by, body, quote, lang = "ar" }: { who: string; by: string; body: string; quote?: string; lang?: string }) {
+  const color = useColor();
   return (
     <View style={{ flexDirection: "row", gap: 12 }}>
       <Star size={36}>{initial(who)}</Star>

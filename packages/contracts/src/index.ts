@@ -185,7 +185,10 @@ export const StudyUnit = Type.Object({
   lines: Type.Array(StudyLine),
   reference: nullable.string("As printed after the text"),
   translations: Type.Array(Type.Object({ lang: Type.String(), text: Type.String() })),
-  footnotes: Type.Array(Type.Object({ label: nullable.string(), lang: Type.String(), text: Type.String() })),
+  footnotes: Type.Array(Type.Object({
+    label: nullable.string(), lang: Type.String(), text: Type.String(),
+    word: nullable.integer("The word its marker stands after, counted from 0 over all lines; null when the marker is not in them"),
+  })),
   books: Type.Array(Type.Integer(), { description: "Other books that print this text" }),
 }, { description: "A verse, a hadith, a saying, or a paragraph of the book's own words" });
 export type StudyUnit = Static<typeof StudyUnit>;

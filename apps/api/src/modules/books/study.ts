@@ -16,26 +16,41 @@ export interface PassageRow {
 
 const hash = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 12);
 
+const tidy = (text: string) => text.replace(/\s+/g, " ").replace(/ (?=[.،؛:؟»﴾)])/g, "").trim();
+const countWords = (text: string) => text.split(" ").filter(Boolean).length;
+
+interface Split { text: string; reference: string; /** Footnotes by the number of words before their markers */ marks: { id: number; after: number }[] }
 /** A block's own words: footnote markers cut out, and the reference printed after them apart. */
-function split(block: Block): { text: string; reference: string } {
+function split(block: Block): Split {
   const end = referencesFrom(block);
-  let text = block.text.slice(0, end);
   // letters taken for a marker stay: only a number can be one
   const markers = block.footnoteRefs.filter((r) => r.start < end && /[\d٠-٩۰-۹]/.test(block.text.slice(r.start, r.end)));
-  for (const r of markers.toSorted((a, b) => b.start - a.start)) text = text.slice(0, r.start) + text.slice(Math.min(r.end, end));
+  const cut = (upTo: number) => {
+    let kept = block.text.slice(0, upTo);
+    for (const r of markers.filter((m) => m.start < upTo).toSorted((a, b) => b.start - a.start)) kept = kept.slice(0, r.start) + kept.slice(Math.min(r.end, upTo));
+    return kept;
+  };
+  let text = cut(end);
+  const bullet = block.kind === "list_item" ? 0 : countWords(tidy(text)) - countWords(tidy(withoutBullet(text)));
   if (block.kind !== "list_item") text = withoutBullet(text);
-  return { text: text.replace(/\s+/g, " ").replace(/ (?=[.،؛:؟»﴾)])/g, "").trim(), reference: block.text.slice(end).trim() };
+  const marks = block.footnoteRefs.flatMap((r) => (r.footnoteId === null ? [] : [{ id: r.footnoteId, after: Math.max(0, countWords(tidy(cut(r.end))) - bullet) }]));
+  return { text: tidy(text), reference: block.text.slice(end).trim(), marks };
 }
 
-function compose(blocks: Block[]): { lines: StudyLine[]; reference: string | null } {
-  const lines: StudyLine[] = [], references: string[] = [];
+function compose(blocks: Block[]): { lines: StudyLine[]; reference: string | null; /** Footnote id to the word its marker stands after */ marked: Map<number, number> } {
+  const lines: StudyLine[] = [], references: string[] = [], marked = new Map<number, number>();
+  let before = 0;
   for (const p of paragraphs(blocks)) {
     const parts = p.blocks.map(split);
+    for (const { text, marks } of parts) {
+      for (const m of marks) if (!marked.has(m.id)) marked.set(m.id, Math.max(0, before + m.after - 1));
+      before += countWords(text);
+    }
     const text = parts.map((x) => x.text).filter(Boolean).join(" ");
     if (text) lines.push({ text, quiet: isQuiet(text) });
     references.push(...parts.map((x) => x.reference).filter(Boolean));
   }
-  return { lines, reference: references.join(" ") || null };
+  return { lines, reference: references.join(" ") || null, marked };
 }
 
 const plain = (blocks: Block[]) => {
@@ -52,7 +67,7 @@ export function toStudy(bookId: number, lastPage: number, rows: BlockRow[], sect
 
   /** `before`: the unit above, which takes in a reference standing alone, and what is left of its translation. */
   const unit = (main: Block[], others: Block[][], passage: PassageRow | null, before?: StudyUnit): StudyUnit | null => {
-    const { lines, reference } = compose(main);
+    const { lines, reference, marked } = compose(main);
     if (!lines.length) {
       const rest = others.filter((o) => o.length);
       if (!before) return rest.length ? unit(rest[0]!, rest.slice(1), null) : reference ? unit(main.map((b) => ({ ...b, text: `${b.text} .` })), [], null) : null;
@@ -72,7 +87,7 @@ export function toStudy(bookId: number, lastPage: number, rows: BlockRow[], sect
       translations: others.filter((o) => o.length).map((o) => ({ lang: o[0]!.lang, text: plain(o) })),
       footnotes: [...new Set(ids)].flatMap((id) => {
         const n = id === null ? undefined : notes.get(id);
-        return n ? [{ label: n.label, lang: n.lang, text: n.text }] : [];
+        return n ? [{ label: n.label, lang: n.lang, text: n.text, word: marked.get(n.id) ?? null }] : [];
       }),
       books: passage?.books.filter((b) => b !== bookId) ?? [],
     };

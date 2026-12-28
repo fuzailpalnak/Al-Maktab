@@ -69,6 +69,12 @@ const MIGRATIONS = [`
 `, `
   -- when a text was last remembered while revising; only on this phone
   CREATE TABLE reviews (target TEXT PRIMARY KEY, known_at INTEGER NOT NULL) WITHOUT ROWID;
+`, `
+  -- the texts of the books, folded, for finding them; made again from books.data whenever a book is saved
+  CREATE TABLE passages (
+    book_id INTEGER NOT NULL, at INTEGER NOT NULL, row TEXT NOT NULL, no TEXT NOT NULL, lang TEXT NOT NULL,
+    text TEXT NOT NULL, search TEXT NOT NULL, PRIMARY KEY (book_id, at)
+  );
 `];
 
 export async function migrate(db: Database): Promise<void> {

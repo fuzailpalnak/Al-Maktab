@@ -27,6 +27,7 @@ export function useSync() {
 
 /** Backs up shortly after a change, when the app is opened again, and now and then while it stays open. */
 export function useBackup(store: Store | undefined, sync: Sync | undefined): void {
+  useEffect(() => { if (store) void fetchPlaces(store); }, [store]);
   useEffect(() => {
     if (!store || !sync) return;
     let soon: ReturnType<typeof setTimeout> | undefined;
@@ -40,6 +41,16 @@ export function useBackup(store: Store | undefined, sync: Sync | undefined): voi
     const often = setInterval(go, 5 * 60_000);
     return () => { clearTimeout(soon); clearInterval(often); changed(); state.remove(); };
   }, [store, sync]);
+}
+/** Gets books again that an older app saved without the places of their footnotes. Once each time the app starts, and only if the library has them. */
+export async function fetchPlaces(store: Store): Promise<void> {
+  for (const id of await store.withoutPlaces()) {
+    try {
+      const book = await studyBook(id);
+      if (!book.sections.some((s) => s.units.some((u) => u.footnotes.some((n) => n.word !== undefined)))) return;
+      await store.saveBook(book);
+    } catch { return; } // no internet: next time
+  }
 }
 /** On a new phone the notes arrive first; the books they were written in follow. */
 async function fetchMissing(store: Store): Promise<void> {

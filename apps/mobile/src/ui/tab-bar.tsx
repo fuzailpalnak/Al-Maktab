@@ -4,7 +4,7 @@ import { Pressable, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStored } from "../data/use.tsx";
-import { Icon, Star, T } from "./parts.tsx";
+import { Fade, Icon, Star, T } from "./parts.tsx";
 import { color } from "./theme.ts";
 
 const TABS = [{ name: "index", label: "Books", icon: "book" }, { name: "revise", label: "Revise", icon: "cards" }, { name: "search", label: "Search", icon: "search" }] as const;
@@ -18,7 +18,8 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const moved = useAnimatedStyle(() => ({ transform: [{ translateX: each * (at.get() + 0.5) - 22 }] }), [each]);
   if (!books?.length) return null;
   return (
-    <View style={{ backgroundColor: color.paper, borderTopWidth: 1, borderTopColor: color.line, paddingBottom: Math.max(insets.bottom, 8), alignItems: "center" }}>
+    <View style={{ marginTop: -32, paddingTop: 32, paddingBottom: Math.max(insets.bottom, 8), alignItems: "center", pointerEvents: "box-none" }}>
+      <Fade height={36} />
       <View accessibilityRole="tablist" onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: "row", width: "100%", maxWidth: 480, paddingHorizontal: 0 }}>
         {width > 0 && <Animated.View style={[{ position: "absolute", left: 0, top: 2 }, moved]}><Star size={44} fill={color.marked} /></Animated.View>}
         {TABS.map(({ name, label, icon }) => {

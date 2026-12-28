@@ -2,12 +2,13 @@ import { useRouter } from "expo-router";
 import { useId, type ReactNode } from "react";
 import { Pressable, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop, type SvgProps } from "react-native-svg";
 import { titleOf } from "../study/names.ts";
 import type { Title } from "@almaktab/contracts";
-import { color, coverOf, night, rubric, script, type, type Tones } from "./theme.ts";
+import { color, coverOf, night, press, rubric, script, type, useColor, type Colors, type Tones } from "./theme.ts";
 
 export function T({ as = "body", tone, style, ...props }: TextProps & { as?: keyof typeof type; tone?: string }) {
+  const color = useColor();
   return <Text {...props} style={[type[as], { color: tone ?? color.ink }, style]} />;
 }
 
@@ -18,13 +19,20 @@ const star = (r: number, cx: number, cy: number) => Array.from({ length: 16 }, (
 }).join("") + "Z";
 export const STAR = star(50, 50, 50);
 
-export function Star({ size, fill = color.ink, children }: { size: number; fill?: string; children?: ReactNode }) {
+export function Star({ size, fill, children }: { size: number; fill?: string; children?: ReactNode }) {
+  const color = useColor();
   return (
     <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-      <Svg width={size} height={size} viewBox="0 0 100 100" style={{ position: "absolute" }}><Path d={STAR} fill={fill} /></Svg>
-      {typeof children === "string" ? <T as={size > 40 ? "strong" : "smallStrong"} tone={color.onDark}>{children}</T> : <View>{children}</View>}
+      <Svg width={size} height={size} viewBox="0 0 100 100" style={{ position: "absolute" }}><Path d={STAR} fill={fill ?? color.ink} /></Svg>
+      {typeof children === "string" ? <T as={size > 40 ? "strong" : "smallStrong"} tone={color.onInk}>{children}</T> : <View>{children}</View>}
     </View>
   );
+}
+
+/** Between two sections, with the star; between the parts of one, only the line. */
+export function Rule({ star }: { star?: boolean }) {
+  const { line, accent } = useColor(), half = <View style={{ flex: 1, height: 1, backgroundColor: line }} />;
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{half}{star && <><Star size={12} fill={accent} />{half}</>}</View>;
 }
 
 /** The star in eight points, the first at the top; `lit` of them shine. */
@@ -54,31 +62,49 @@ function lattice(w: number, h: number, tile: number): string {
   return d;
 }
 const over: ViewStyle = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" };
+/**
+ * A drawing over all of what it stands in. The view around it is needed: on a phone "100%" leaves out the padding
+ * of what it stands in, and in a browser it does not, so without it a padded card is only partly covered.
+ */
+const Drawing = ({ children, ...props }: SvgProps) => <View style={over}><Svg style={over} width="100%" height="100%" {...props}>{children}</Svg></View>;
 /** Gradients are found by name, and in a browser all drawings share their names. */
 const useName = () => `g${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
 /** Stars and crosses, ruled lightly behind what stands on it, fading away from the top or from the top right corner. */
 export function Pattern({ opacity, tile = 52, tone = "#FFFFFF", fade = "down", size = [396, 308] }: { opacity: number; tile?: number; tone?: string; fade?: "down" | "corner"; size?: readonly [number, number] }) {
   const name = useName(), [w, h] = size;
   return (
-    <Svg style={over} width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMaxYMin slice">
+    <Drawing viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMaxYMin slice">
       <Defs>
         <LinearGradient id={name} gradientUnits="userSpaceOnUse" x1={w} y1={0} x2={fade === "corner" ? w * 0.7 : w} y2={fade === "corner" ? h * 0.7 : h}>
           <Stop offset="0" stopColor={tone} stopOpacity={opacity} /><Stop offset="1" stopColor={tone} stopOpacity={0} />
         </LinearGradient>
       </Defs>
       <Path d={lattice(w, h, tile)} stroke={`url(#${name})`} fill="none" />
-    </Svg>
+    </Drawing>
   );
 }
-/** A surface with light on it. `glow` spreads it from a point near the top, otherwise it falls from the left. */
-export function Surface({ tones, glow }: { tones: Tones; glow?: boolean }) {
+/** A surface with light on it. `glow` spreads it from a point near the top, `down` lets it fall straight, otherwise it falls from the left. */
+export function Surface({ tones, glow, down }: { tones: Tones; glow?: boolean; down?: boolean }) {
   const name = useName(), stops = tones.map((t, i) => <Stop key={i} offset={["0", "0.48", "1"][i]!} stopColor={t} />);
   return (
-    <Svg style={over} width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+    <Drawing viewBox="0 0 100 100" preserveAspectRatio="none">
       <Defs>{glow ? <RadialGradient id={name} gradientUnits="userSpaceOnUse" cx={50} cy={30} fx={50} fy={30} r={90}>{stops}</RadialGradient>
-        : <LinearGradient id={name} gradientUnits="userSpaceOnUse" x1={20} y1={0} x2={80} y2={100}>{stops}</LinearGradient>}</Defs>
+        : <LinearGradient id={name} gradientUnits="userSpaceOnUse" x1={down ? 0 : 20} y1={0} x2={down ? 0 : 80} y2={100}>{stops}</LinearGradient>}</Defs>
       <Rect width={100} height={100} fill={`url(#${name})`} />
-    </Svg>
+    </Drawing>
+  );
+}
+/** What scrolls fades away behind something that floats at the bottom. `height` is how long the fading is. */
+export function Fade({ height = 40, tone }: { height?: number; tone?: string }) {
+  const color = useColor(), name = useName(), paper = tone ?? color.paper;
+  return (
+    <View style={over}>
+      <Svg width="100%" height={height} viewBox="0 0 100 100" preserveAspectRatio="none">
+        <Defs><LinearGradient id={name} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={paper} stopOpacity={0} /><Stop offset="1" stopColor={paper} /></LinearGradient></Defs>
+        <Rect width={100} height={100} fill={`url(#${name})`} />
+      </Svg>
+      <View style={{ flex: 1, backgroundColor: paper }} />
+    </View>
   );
 }
 /** The first page of a part of the app: paper with warm light, and the pattern if there is little else on it. */
@@ -106,33 +132,38 @@ const ICONS = {
   plus: "M12 5v14M5 12h14", check: "M5 12.5l4.5 4.5L19 7.5", edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", list: "M4 6h16M4 12h16M4 18h10",
   book: "M12 6.5C10 5 7 4.5 3.5 4.5v13c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5zM12 6.5v13", cards: "M8 8h12v12H8zM16 8V4H4v12h4",
-  languages: "M4 6h9M8.5 4v2M11.5 6c-1 4-3.5 6.5-7 8M6 9.5c1.5 2.5 3 3.5 5 4.5M12.5 20l4-10 4 10M14 17h5",
   person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6",
 };
-export function Icon({ name, size = 20, tone = color.soft }: { name: keyof typeof ICONS; size?: number; tone?: string }) {
-  return <Svg width={size} height={size} viewBox="0 0 24 24"><Path d={ICONS[name]} stroke={tone} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>;
+export type IconName = keyof typeof ICONS;
+export function Icon({ name, size = 20, tone }: { name: IconName; size?: number; tone?: string }) {
+  const color = useColor();
+  return <Svg width={size} height={size} viewBox="0 0 24 24"><Path d={ICONS[name]} stroke={tone ?? color.soft} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>;
 }
 
-export function IconButton({ icon, label, onPress, tone = color.ink, fill = color.button, style }: { icon: keyof typeof ICONS; label: string; onPress: () => void; tone?: string; fill?: string; style?: StyleProp<ViewStyle> }) {
+export function IconButton({ icon, label, onPress, tone, fill, style }: { icon: IconName; label: string; onPress: () => void; tone?: string; fill?: string; style?: StyleProp<ViewStyle> }) {
+  const color = useColor();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4}
-      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: fill, opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] }, style]}>
-      <Icon name={icon} tone={tone} />
+      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: fill ?? color.button, opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] }, style]}>
+      <Icon name={icon} tone={tone ?? color.ink} />
     </Pressable>
   );
 }
 
-type Look = "main" | "quiet" | "tint" | "bare" | "dark" | "light";
-const LOOKS: Record<Look, { fill: string; tone: string }> = {
-  main: { fill: color.accent, tone: color.onAccent }, quiet: { fill: color.button, tone: color.ink },
-  light: { fill: color.card, tone: color.ink }, tint: { fill: color.accentTint, tone: color.accent }, bare: { fill: "transparent", tone: color.soft }, dark: { fill: color.ink, tone: color.onDark },
-};
-export function Button({ children, onPress, look = "quiet", icon, big, disabled, style, tone: own }: { /** Instead of the look's own */ tone?: string; children: string; onPress: () => void; look?: Look; icon?: keyof typeof ICONS; big?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
-  const { fill, tone } = disabled ? { fill: color.line, tone: "#5F5952" } : { fill: LOOKS[look].fill, tone: own ?? LOOKS[look].tone };
+/** `on` is a choice that is made; `quiet` the same one when it is not. */
+type Look = "main" | "quiet" | "tint" | "bare" | "on" | "light";
+const lookOf = (look: Look, c: Colors) => ({
+  main: { fill: "transparent", tone: color.onAccent }, quiet: { fill: c.button, tone: c.ink }, light: { fill: color.card, tone: color.ink },
+  tint: { fill: c.accentTint, tone: c.accent }, bare: { fill: "transparent", tone: c.soft }, on: { fill: c.accent, tone: c.onChoice },
+})[look];
+export function Button({ children, onPress, look = "quiet", icon, big, disabled, style, tone: own }: { /** Instead of the look's own */ tone?: string; children: string; onPress: () => void; look?: Look; icon?: IconName; big?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
+  const c = useColor(), made = lookOf(look, c);
+  const { fill, tone } = disabled ? { fill: c.line, tone: c.soft } : { fill: made.fill, tone: own ?? made.tone };
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled, ...(look === "on" && { selected: true }) }} disabled={disabled} onPress={onPress}
       style={({ pressed }) => [{ height: big ? 56 : 44, borderRadius: 28, paddingHorizontal: look === "bare" ? 8 : big ? 24 : 18, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", backgroundColor: fill, opacity: pressed ? 0.8 : 1, transform: [{ scale: pressed ? 0.97 : 1 }], ...(big && look === "main" && !disabled && { boxShadow: "0 10px 24px rgba(168,36,28,0.24)" }) }, style]}>
-      {icon && <Icon name={icon} size={16} tone={tone} />}
+      {look === "main" && !disabled && <View style={[over, { borderRadius: 28, overflow: "hidden" }]}><Surface tones={press} down /></View>}
+      {icon && <View><Icon name={icon} size={16} tone={tone} /></View>}
       <T as={big ? "strong" : "smallStrong"} tone={tone} numberOfLines={1}>{children}</T>
     </Pressable>
   );
@@ -164,7 +195,7 @@ export function OwnTitle({ title, name, size, style }: { title: Title; name: str
 /** A book drawn from its title. */
 export function Cover({ id, title, name, height }: { id: number; title: Title; name: string; height: number }) {
   return (
-    <View style={{ height, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, overflow: "hidden", justifyContent: "center", paddingLeft: 18, paddingRight: 12 }}>
+    <View style={{ height, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, overflow: "hidden", justifyContent: "center", paddingLeft: 18, paddingRight: 12, boxShadow: "0 10px 24px rgba(40,24,16,0.18)" }}>
       <Surface tones={coverOf(id)} /><Pattern opacity={0.3} fade="corner" size={[165, 188]} tile={42} /><Fold />
       <OwnTitle title={title} name={name} size={24} style={{ textAlign: "center" }} />
     </View>

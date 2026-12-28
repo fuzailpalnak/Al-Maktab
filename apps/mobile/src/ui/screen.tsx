@@ -4,11 +4,11 @@ import type { ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { View } from "react-native";
 import { Wash } from "./parts.tsx";
-import { color } from "./theme.ts";
+import { useColor } from "./theme.ts";
 
 /** One column, as wide as a phone; on a tablet it stays in the middle. `wash` puts warm light behind it, with or without the pattern. */
 export function Screen({ children, top = true, wash }: { children: ReactNode; top?: boolean; wash?: "plain" | "pattern" }) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), color = useColor();
   return (
     <View style={{ flex: 1, backgroundColor: color.paper, alignItems: "center" }}>
       {wash && <Wash pattern={wash === "pattern"} />}

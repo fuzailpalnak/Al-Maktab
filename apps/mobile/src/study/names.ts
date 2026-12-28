@@ -1,4 +1,4 @@
-import type { StudySection, StudyUnit, Title } from "@almaktab/contracts";
+import type { StudyBook, StudySection, StudyUnit, Title } from "@almaktab/contracts";
 import { withoutBullet } from "@almaktab/reading";
 
 const SURAHS = "Al-Fatihah,Al-Baqarah,Aal-Imran,An-Nisa,Al-Ma'idah,Al-An'am,Al-A'raf,Al-Anfal,At-Tawbah,Yunus,Hud,Yusuf,Ar-Ra'd,Ibrahim,Al-Hijr,An-Nahl,Al-Isra,Al-Kahf,Maryam,Ta-Ha,Al-Anbiya,Al-Hajj,Al-Mu'minun,An-Nur,Al-Furqan,Ash-Shu'ara,An-Naml,Al-Qasas,Al-Ankabut,Ar-Rum,Luqman,As-Sajdah,Al-Ahzab,Saba,Fatir,Ya-Sin,As-Saffat,Sad,Az-Zumar,Ghafir,Fussilat,Ash-Shura,Az-Zukhruf,Ad-Dukhan,Al-Jathiyah,Al-Ahqaf,Muhammad,Al-Fath,Al-Hujurat,Qaf,Adh-Dhariyat,At-Tur,An-Najm,Al-Qamar,Ar-Rahman,Al-Waqi'ah,Al-Hadid,Al-Mujadilah,Al-Hashr,Al-Mumtahanah,As-Saff,Al-Jumu'ah,Al-Munafiqun,At-Taghabun,At-Talaq,At-Tahrim,Al-Mulk,Al-Qalam,Al-Haqqah,Al-Ma'arij,Nuh,Al-Jinn,Al-Muzzammil,Al-Muddaththir,Al-Qiyamah,Al-Insan,Al-Mursalat,An-Naba,An-Nazi'at,Abasa,At-Takwir,Al-Infitar,Al-Mutaffifin,Al-Inshiqaq,Al-Buruj,At-Tariq,Al-A'la,Al-Ghashiyah,Al-Fajr,Al-Balad,Ash-Shams,Al-Layl,Ad-Duha,Ash-Sharh,At-Tin,Al-Alaq,Al-Qadr,Al-Bayyinah,Az-Zalzalah,Al-Adiyat,Al-Qari'ah,At-Takathur,Al-Asr,Al-Humazah,Al-Fil,Quraysh,Al-Ma'un,Al-Kawthar,Al-Kafirun,An-Nasr,Al-Masad,Al-Ikhlas,Al-Falaq,An-Nas".split(",");
@@ -16,15 +16,20 @@ export function titleOf(title: Title, name = ""): { no: string; script: Script |
     roman: roman.replace(numbered, "") || (own ? "" : name),
   };
 }
-export const plainTitle = (title: Title, name = "") => { const t = titleOf(title, name); return t.roman || t.script?.text || "Opening"; };
+export const plainTitle = (title: Title, name = "") => { const t = titleOf(title, name); return t.roman || t.script?.text || name; };
 
 export function verseName({ verse }: Pick<StudyUnit, "verse">): string | null {
   if (!verse) return null;
   return `${SURAHS[verse.surah - 1]} ${verse.ayahFrom}${verse.ayahTo > verse.ayahFrom ? `–${verse.ayahTo}` : ""}`;
 }
+/** What a section is called. The first pages stand under no title of their own: they go by the book's. */
+export function sectionTitle(book: Pick<StudyBook, "title" | "name">, section: StudySection): ReturnType<typeof titleOf> {
+  const own = titleOf(section.title);
+  return own.script || own.roman ? own : titleOf(book.title, book.name);
+}
 /** How a list names what a note is on. */
-export const headingOf = (section: StudySection, unit: StudyUnit | null) =>
-  unit ? verseName(unit) ?? (unit.lines.find((l) => !l.quiet) ?? unit.lines[0])!.text.split(" ").slice(0, 8).join(" ") : plainTitle(section.title);
+export const headingOf = (title: ReturnType<typeof titleOf>, unit: StudyUnit | null) =>
+  unit ? verseName(unit) ?? (unit.lines.find((l) => !l.quiet) ?? unit.lines[0])!.text.split(" ").slice(0, 8).join(" ") : title.roman || title.script?.text || "";
 export const nounOf = (unit: StudyUnit | null) => (!unit ? "section" : unit.verse ? "verse" : unit.lang === "ar" ? "text" : "paragraph");
 
 export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;

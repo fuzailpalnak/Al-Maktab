@@ -6,13 +6,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Store } from "../../src/data/store.ts";
 import { useStore } from "../../src/data/use.tsx";
 import { historyOf, rowsOf, targetOf, type Note, type Row } from "../../src/study/model.ts";
-import { count, month, nounOf, plainTitle, titleOf, verseName } from "../../src/study/names.ts";
+import { count, month, nounOf, plainTitle, verseName } from "../../src/study/names.ts";
 import { NoteLine } from "../../src/ui/note-line.tsx";
 import { Button, Icon, IconButton, Panel, PointStar, Rise, Rubric, Star, T } from "../../src/ui/parts.tsx";
 import { LightBar, Screen } from "../../src/ui/screen.tsx";
 import { color, script } from "../../src/ui/theme.ts";
 
-interface Card { row: Row; notes: Note[]; book: string }
+interface Card { bookId: number; row: Row; notes: Note[]; book: string }
 /** The texts of a round with their notes, as they are when it begins. */
 async function deal(store: Store, bookId: number | null): Promise<Card[]> {
   const texts = await store.round(bookId), books = new Map<number, { rows: Map<string, Row>; notes: Note[]; name: string }>();
@@ -21,7 +21,7 @@ async function deal(store: Store, bookId: number | null): Promise<Card[]> {
     for (const row of rowsOf(book)) if (!rows.has(targetOf(row))) rows.set(targetOf(row), row);
     books.set(id, { rows, notes: await store.notesForBook(id), name: plainTitle(book.title, book.name) });
   }
-  return texts.map(({ target, bookId: id }) => { const b = books.get(id)!; return { row: b.rows.get(target)!, notes: b.notes.filter((n) => n.target === target), book: b.name }; });
+  return texts.map(({ target, bookId: id }) => { const b = books.get(id)!; return { bookId: id, row: b.rows.get(target)!, notes: b.notes.filter((n) => n.target === target), book: b.name }; });
 }
 
 /** One round: recall each text first, then compare with the notes. What was not known comes back at the end. */
@@ -44,8 +44,8 @@ export default function Revise() {
     if (knew) void store.remembered(targetOf(card.row));
     setQueue([...queue.slice(1), ...(knew ? [] : [queue[0]!])]); setTurn(turn + 1); setShown(false);
   };
-  const { row } = card, title = titleOf(row.section.title), lang = row.unit?.lang ?? title.script?.lang ?? "en";
-  const place = (row.unit && verseName(row.unit)) ?? (title.no ? `section ${title.no}` : title.roman || title.script?.text);
+  const { row } = card, { title, lang } = row;
+  const verse = row.unit && verseName(row.unit);
   const progress = `${known} of ${cards.length} known`;
   return (
     <Screen wash="plain">
@@ -56,17 +56,19 @@ export default function Revise() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
         <Animated.View key={turn} entering={FadeInRight.duration(320)}>
           <Panel style={{ padding: 24 }}>
-            <T as="small" tone={color.onDarkSoft} style={{ paddingBottom: 8 }}>{[card.book, place].filter(Boolean).join(", ")}</T>
+            <T as="small" tone={color.onDarkSoft} style={{ paddingBottom: 8 }}>{[card.book, verse].filter(Boolean).join(", ")}</T>
+            {row.unit && !verse && !!title.script && <Text style={[script(title.script.lang, title.script.lang === "ur" ? 14 : 17), { color: color.onDarkSoft }]}>{title.script.text}</Text>}
             {row.unit ? row.unit.lines.map((l, i) => <Text key={i} style={[script(lang, lang === "ar" ? (l.quiet ? 20 : 25) : 18), { color: l.quiet ? color.onDarkSoft : color.onDark }]}>{l.text}</Text>)
               : <Text style={[script(lang, 20, true), { color: color.onDark }]}>{title.script?.text ?? title.roman}</Text>}
           </Panel>
-          {!shown ? <T tone={color.soft} style={{ padding: 8, paddingTop: 24 }}>What did you learn about this? Say it to yourself, then check.</T>
+          {!shown ? <T tone={color.soft} style={{ paddingHorizontal: 4, paddingTop: 24 }}>What did you learn about this? Say it to yourself, then check.</T>
             : historyOf(card.notes, row.words, null).flatMap((g) => g.notes.map((n, i) => ({ n, quote: i ? "" : g.quote, whole: !i && !g.quote }))).map(({ n, quote, whole }, i) => (
               <Rise key={n.id} after={Math.min(i, 5) * 70} style={{ paddingHorizontal: 4, paddingTop: 20 }}>
-                {whole && row.unit && <T as="smallStrong" tone={color.accent} style={{ paddingLeft: 48 }}>{`On the whole ${nounOf(row.unit)}`}</T>}
+                {whole && <T as="smallStrong" tone={color.accent} style={{ paddingLeft: 48 }}>{`On the whole ${nounOf(row.unit)}`}</T>}
                 <NoteLine who={n.professor} by={`${n.professor}, ${month(n.startedAt)}`} body={n.body} quote={quote} lang={lang} />
               </Rise>
             ))}
+          {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: 44 }} onPress={() => router.push(`/read/${card.bookId}?at=${encodeURIComponent(targetOf(row))}&note=all`)}>See it in the book</Button>}
         </Animated.View>
       </ScrollView>
       <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 20) }}>

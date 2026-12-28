@@ -1,6 +1,7 @@
 import type { Book, StudyBook, Title } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
-import type { Note, Notebook } from "../study/model.ts";
+import { rowsOf, type Note, type Notebook } from "../study/model.ts";
+import { titleOf } from "../study/names.ts";
 import type { Database, Sql, Value } from "./sql.ts";
 
 export interface ShelfBook extends Pick<Book, "id" | "title" | "name" | "author" | "edition"> { notes: number; professors: number; /** On the same texts, written in other books */ linked: number }
@@ -9,9 +10,11 @@ export interface NewNote extends Pick<Note, "notebookId" | "target" | "from" | "
 /** What is being written, kept so that a phone call or a closed app loses nothing. */
 export interface Draft { target: string; row: string; from: number | null; to: number | null; editing: string | null; body: string }
 
-/** Where the reader was left: the notebook, or null when studying, and the number printed before the section. */
-export interface Last { bookId: number; notebookId: string | null; no: string }
-export interface Resume { book: ShelfBook; notebook: Notebook | null; no: string }
+/** Where the reader was left: the notebook, or null when studying, and how far into the book, 0 to 1. */
+export interface Last { bookId: number; notebookId: string | null; far?: number }
+export interface Resume { book: ShelfBook; notebook: Notebook | null; far: number }
+/** A text of a book found by its words; `row` is where the reader opens. */
+export interface Passage { bookId: number; row: string; no: string; lang: string; text: string }
 /** One text to remember, and the book to show it from. */
 export interface ToRevise { target: string; bookId: number }
 
@@ -75,8 +78,38 @@ export class Store {
         const some = keys.slice(i, i + 200);
         await sql.run(`INSERT INTO book_texts (key, book_id) VALUES ${some.map(() => "(?, ?)").join(", ")}`, ...some.flatMap((k): Value[] => [k, book.id]));
       }
+      await this.#index(sql, book);
     });
     this.changed();
+  }
+  async #index(sql: Sql, book: StudyBook): Promise<void> {
+    const rows = rowsOf(book).map(({ key, section, unit }, at): Value[] => {
+      const { no, script, roman } = titleOf(section.title), text = unit ? (unit.lines.filter((l) => !l.quiet)[0] ?? unit.lines[0])?.text ?? "" : script?.text ?? roman;
+      const all = unit ? [...unit.lines, ...unit.translations].map((l) => l.text) : [script?.text ?? "", roman];
+      return [book.id, at, key, no, unit?.lang ?? script?.lang ?? "en", text.split(" ").slice(0, 12).join(" "), fold(all.join(" "))];
+    }).filter((r) => r[6]);
+    await sql.run("DELETE FROM passages WHERE book_id = ?", book.id);
+    for (let i = 0; i < rows.length; i += 100) {
+      const some = rows.slice(i, i + 100);
+      await sql.run(`INSERT INTO passages (book_id, at, row, no, lang, text, search) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
+    }
+  }
+  /** Books that were on the phone before their texts could be searched. */
+  async indexOld(): Promise<void> {
+    for (const { id } of await this.db.all<{ id: number }>("SELECT id FROM books WHERE id NOT IN (SELECT book_id FROM passages)")) {
+      const book = await this.book(id);
+      if (book) await this.db.transaction((sql) => this.#index(sql, book));
+    }
+  }
+  /** Books saved before footnotes knew the word they belong to. */
+  async withoutPlaces(): Promise<number[]> {
+    return (await this.db.all<{ id: number }>(`SELECT id FROM books WHERE instr(data, '"footnotes":[{') > 0 AND instr(data, '"word":') = 0`)).map((r) => r.id);
+  }
+  /** Texts in the books on this phone, by words of the text or of its translations. */
+  async find(typed: string, limit = 40): Promise<Passage[]> {
+    const words = fold(typed).split(" ").filter(Boolean);
+    if (!words.length) return [];
+    return this.db.all<Passage>(`SELECT book_id AS bookId, row, no, lang, text FROM passages WHERE ${words.map(() => "instr(search, ?) > 0").join(" AND ")} ORDER BY book_id, at LIMIT ?`, ...words, limit);
   }
 
   async book(id: number): Promise<StudyBook | null> {
@@ -91,7 +124,7 @@ export class Store {
     if (!book) return null;
     const notebooks = await this.notebooks(book.id);
     const notebook = notebooks.find((n) => n.id === last?.notebookId) ?? notebooks[0] ?? null;
-    return { book, notebook, no: last?.bookId === book.id ? last.no : "" };
+    return { book, notebook, far: last?.bookId === book.id ? last.far ?? 0 : 0 };
   }
   /** Books that notes were written in and that are not on this phone yet. */
   async missing(): Promise<number[]> {
@@ -112,7 +145,10 @@ export class Store {
   async professors(): Promise<string[]> {
     return (await this.db.all<{ professor: string }>("SELECT professor FROM notebooks WHERE deleted = 0 GROUP BY professor ORDER BY max(started_at) DESC LIMIT 12")).map((r) => r.professor);
   }
+  /** New notes with a professor. Notes begun with the same one and still empty are taken up instead. */
   async start(bookId: number, professor: string): Promise<string> {
+    const empty = await this.db.get<{ id: string }>("SELECT id FROM notebooks b WHERE book_id = ? AND professor = ? AND deleted = 0 AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.notebook_id = b.id AND n.deleted = 0)", bookId, professor.trim());
+    if (empty) return empty.id;
     const id = this.#newId(), now = this.#now();
     await this.db.run("INSERT INTO notebooks (id, book_id, professor, started_at, updated_at) VALUES (?, ?, ?, ?, ?)", id, bookId, professor.trim(), now, now);
     this.changed();

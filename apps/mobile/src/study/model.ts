@@ -1,6 +1,7 @@
 /** What a note hangs on, and which notes belong where. No screens and no database here, so the tests run it directly. */
 import type { StudyBook, StudySection, StudyUnit } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
+import { sectionTitle, titleOf } from "./names.ts";
 
 /** All the notes on one book taken with one professor. */
 export interface Notebook { id: string; bookId: number; professor: string; startedAt: number }
@@ -87,12 +88,44 @@ export function historyOf(notes: Note[], words: string[], tapped: number | null)
 }
 
 /** One row of the reader. */
-export type Row = { key: string; section: StudySection; unit: StudyUnit | null; words: string[] };
-export const rowsOf = (book: StudyBook): Row[] => book.sections.flatMap((section) => [
-  { key: section.key, section, unit: null, words: [] },
-  // a text can stand twice in one section
-  ...section.units.map((unit, i) => ({ key: `${section.key}/${i}`, section, unit, words: wordsOf(unit) })),
-]);
+export interface Row {
+  key: string; section: StudySection;
+  /** Null for the row of the title, whose words can be noted like any others. */
+  unit: StudyUnit | null; words: string[]; lang: string;
+  title: ReturnType<typeof titleOf>;
+  /** 0 for a section, 1 for one inside it, and so on: books skip levels, so the printed level does not say. */
+  depth: number;
+  /** Printed on the book's cover */
+  cover: boolean;
+}
+export function rowsOf(book: StudyBook): Row[] {
+  const depths = depthsOf(book.sections);
+  return book.sections.flatMap((section, nth): Row[] => {
+    const title = sectionTitle(book, section), shared = { section, title, depth: depths[nth]! };
+    return [
+      { ...shared, key: section.key, unit: null, words: wordsOfLine(title.script?.text ?? title.roman), lang: title.script?.lang ?? "en", cover: false },
+      // a text can stand twice in one section
+      ...section.units.map((unit, i) => ({ ...shared, key: `${section.key}/${i}`, unit, words: wordsOf(unit), lang: unit.lang, cover: isUntitled(section) && unit.page === 1 })),
+    ];
+  });
+}
+/** The first pages of a book, before its first title. */
+export const isUntitled = ({ title }: Pick<StudySection, "title">) => !title.ur && !title.ar && !title.roman;
+/** How many sections each one stands in. */
+export function depthsOf(sections: Pick<StudySection, "level">[]): number[] {
+  const around: number[] = [];
+  return sections.map(({ level }) => {
+    while (around.length && around.at(-1)! >= level) around.pop();
+    return around.push(level) - 1;
+  });
+}
+/** Some books print the Roman title as the first line under the title: that line, when it is only that. */
+export function subtitleOf(section: StudySection): { key: string; text: string } | null {
+  const [unit] = section.units, line = unit?.lines[0]?.text, { no, roman } = titleOf(section.title);
+  if (!unit || !line || !no || roman || unit.lang !== "en" || unit.lines.length > 1 || line.length > 80) return null;
+  const found = titleOf({ ur: null, ar: null, roman: line });
+  return found.no === no && found.roman ? { key: unit.key, text: found.roman } : null;
+}
 export const targetOf = (row: Row) => row.unit?.key ?? row.section.key;
 
 export function byTarget(notes: Note[]): Map<string, Note[]> {

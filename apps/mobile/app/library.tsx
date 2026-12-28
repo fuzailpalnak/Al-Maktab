@@ -6,9 +6,11 @@ import { ActivityIndicator, FlatList, TextInput, View } from "react-native";
 import { allBooks, studyBook } from "../src/data/api.ts";
 import { useStore, useStored } from "../src/data/use.tsx";
 import { plainTitle } from "../src/study/names.ts";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { SlideInDown } from "react-native-reanimated";
-import { Button, Header, Icon, inputStyle, rowStyle, sheet, Spine, Star, T } from "../src/ui/parts.tsx";
+import { AskProfessor } from "../src/ui/ask-professor.tsx";
+import { Button, Header, Icon, IconButton, inputStyle, rowStyle, sheet, Spine, Star, T } from "../src/ui/parts.tsx";
 import { Screen } from "../src/ui/screen.tsx";
 import { color } from "../src/ui/theme.ts";
 
@@ -51,6 +53,7 @@ export default function Library() {
   const have = new Set(mine?.map((b) => b.id));
   return (
     <Screen>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <Header title="Library" />
       <View style={{ paddingHorizontal: 20, paddingBottom: 8 }}>
         <TextInput style={[inputStyle, { height: 48 }]} placeholder="Find a book" placeholderTextColor={color.soft} value={typed} onChangeText={setTyped} accessibilityLabel="Find a book" autoCorrect={false} />
@@ -67,18 +70,21 @@ export default function Library() {
               <T as="strong" numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
               <T as="small" tone={color.soft}>{[b.author, `${b.pageCount} pages`].filter(Boolean).join(", ")}</T>
             </View>
-            {have.has(b.id) ? <Button look="bare" icon="check" onPress={() => router.replace(`/book/${b.id}`)}>Open</Button>
+            {have.has(b.id) ? <Button look="bare" icon="check" onPress={() => router.replace(`/read/${b.id}?cover=1`)}>Open</Button>
               : getting === b.id ? <ActivityIndicator accessibilityLabel="Adding" color={color.accent} style={{ width: 64 }} />
                 : <Button look="tint" disabled={getting !== undefined} onPress={() => void add(b)}>Add</Button>}
           </View>
         )} />
-      {got && <Animated.View key={got.id} entering={SlideInDown.duration(300)} accessibilityLiveRegion="polite" style={[sheet, { padding: 20, paddingBottom: Math.max(insets.bottom, 20), gap: 16 }]}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-          <Star size={44} fill={color.accent}><Icon name="check" size={18} tone={color.onAccent} /></Star>
+      {got && <Animated.View key={got.id} entering={SlideInDown.duration(300)} accessibilityLiveRegion="polite" style={[sheet, { padding: 20, paddingBottom: Math.max(insets.bottom, 20) }]}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Star size={40} fill={color.accent}><Icon name="check" size={18} tone={color.onAccent} /></Star>
           <View style={{ flex: 1 }}><T as="strong" numberOfLines={2}>{plainTitle(got.title, got.name)}</T><T as="small" tone={color.soft}>On your phone, ready without internet</T></View>
+          <IconButton icon="close" label="Not now" fill="transparent" tone={color.soft} style={{ marginRight: -12 }} onPress={() => setGot(undefined)} />
         </View>
-        <Button look="main" big onPress={() => router.replace(`/book/${got.id}`)}>Open the book</Button>
+        <T as="title" style={{ paddingTop: 20, paddingBottom: 16 }} accessibilityRole="header">Who is teaching you this book?</T>
+        <AskProfessor onChoose={(p) => void store.start(got.id, p).then((n) => router.replace(`/read/${got.id}?notebook=${n}&cover=1`))} />
       </Animated.View>}
+      </KeyboardAvoidingView>
     </Screen>
   );
 }

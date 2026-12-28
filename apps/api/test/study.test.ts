@@ -53,3 +53,20 @@ test("no word of a book is lost on the way", async () => {
     assert.ok(missing.length <= total * 0.002, `book ${id}: ${missing.length} of ${total} words, ${missing.slice(0, 12).join(" ")}`);
   }));
 });
+
+test("a footnote knows the word it was printed after", () => {
+  let placed = 0, all = 0;
+  for (const [id, { sections }] of studies) for (const u of sections.flatMap((s) => s.units)) {
+    const words = u.lines.flatMap((l) => l.text.split(" ").filter(Boolean));
+    for (const n of u.footnotes) {
+      all++;
+      if (n.word === null) continue;
+      placed++;
+      assert.ok(Number.isInteger(n.word) && n.word >= 0 && n.word < words.length, `book ${id} ${u.key}: word ${n.word} of ${words.length}`);
+    }
+  }
+  assert.ok(all > 0 && placed > all * 0.95, `${placed} of ${all} footnotes have a place`);
+  // "...بِأَحْسَنِ(1) مَا كَانُوا يَعْمَلُونَ" in Hayaat-e-Tayyibah
+  const verse = [...studies.values()].flatMap((b) => b.sections.flatMap((s) => s.units)).find((u) => u.verse?.surah === 16 && u.verse.ayahFrom === 97 && u.footnotes.some((n) => n.text.includes("القنوجي")));
+  if (verse) assert.equal(fold(verse.lines.flatMap((l) => l.text.split(" ")).at(verse.footnotes[0]!.word!)!), fold("بِأَحْسَنِ"));
+});

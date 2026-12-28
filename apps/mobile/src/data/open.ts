@@ -14,5 +14,7 @@ export async function openStore(): Promise<Store> {
     get: (s, ...p) => db.getFirstAsync(s, p),
   });
   await migrate(locked);
-  return new Store(locked, randomUUID);
+  const store = new Store(locked, randomUUID);
+  void store.indexOld().catch((e: unknown) => console.error(e)); // the app need not wait for it
+  return store;
 }

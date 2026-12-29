@@ -9,7 +9,7 @@ import { script, useColor } from "./theme.ts";
 
 interface Box { x: number; y: number; w: number; h: number }
 /** How the words look: tinted where there are notes while studying, underlined while writing. */
-export interface Look { noted: boolean[]; whole: boolean; lit: Range | null; studying: boolean }
+export interface Look { noted: boolean[]; whole: boolean; lit: Range | null; /** What is lit stands out from the other notes */ strong?: boolean; /** Words that a new highlight begins at, though the one before is noted too */ breaks?: boolean[]; /** This text is the one being studied */ now?: boolean; studying: boolean }
 /** One line as printed, and how it is set. */
 export interface Line { text: string; size: number; bold?: boolean; tone: string }
 /** The number of a footnote, standing after its word. */
@@ -83,7 +83,7 @@ export function Words({ lines: printed, lang, look, onTap, onSlide, center, head
   const gesture = useExclusiveGestures(pan, tap);
 
   const isLit = (at: number) => !!look.lit && at >= look.lit.from && at <= look.lit.to;
-  const fillOf = (at: number) => (isLit(at) || (look.studying && look.noted[at]) ? color.marked : look.studying && look.whole ? color.markedWhole : "transparent");
+  const fillOf = (at: number) => (isLit(at) && look.strong ? color.accent : look.now && look.noted[at] ? color.markedNow : isLit(at) || (look.studying && look.noted[at]) ? color.marked : look.studying && look.whole ? color.markedWhole : "transparent");
   const rtl = lang !== "en", room = roomOf(rtl);
   return (
     <GestureDetector gesture={gesture} touchAction="pan-y" userSelect="none">
@@ -94,11 +94,11 @@ export function Words({ lines: printed, lang, look, onTap, onSlide, center, head
             {line.words.map(({ text, at }, nth) => {
               const lit = isLit(at), noted = look.noted[at], fill = fillOf(at), own = marks?.get(at);
               // a highlight is round where it begins and where it ends
-              const starts = nth === 0 || fillOf(at - 1) !== fill ? 8 : 0, ends = nth === line.words.length - 1 || fillOf(at + 1) !== fill ? 8 : 0, [left, right] = rtl ? [ends, starts] : [starts, ends];
+              const starts = nth === 0 || look.breaks?.[at] || fillOf(at - 1) !== fill ? 8 : 0, ends = nth === line.words.length - 1 || look.breaks?.[at + 1] || fillOf(at + 1) !== fill ? 8 : 0, [left, right] = rtl ? [ends, starts] : [starts, ends];
               return (
                 <View key={at} style={{ flexDirection: rtl ? "row-reverse" : "row", backgroundColor: fill, paddingHorizontal: room, borderTopLeftRadius: left, borderBottomLeftRadius: left, borderTopRightRadius: right, borderBottomRightRadius: right }}
                   onLayout={({ nativeEvent: { layout: l } }) => { wordBoxes.current[at] = { x: l.x, y: l.y, w: l.width, h: l.height, line: i }; }}>
-                  <Text style={[script(lang, line.size, line.bold), { color: lit || own?.some((m) => m.open) ? color.accent : line.tone }]}>{text}</Text>
+                  <Text style={[script(lang, line.size, line.bold), { color: lit && look.strong ? color.onChoice : lit || own?.some((m) => m.open) ? color.accent : line.tone }]}>{text}</Text>
                   {own?.map((m) => (
                     <View key={m.note} testID="mark" style={{ marginHorizontal: 3, marginTop: Math.round(line.size * (lang === "ur" ? 0.5 : 0.3)) }} onLayout={({ nativeEvent: { layout: l } }) => { markBoxes.current[`${at}/${m.note}`] = { x: l.x, w: l.width }; }}>
                       <Badge no={m.no} open={m.open} />

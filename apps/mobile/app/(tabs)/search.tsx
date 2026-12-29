@@ -46,7 +46,7 @@ export default function Search() {
         renderItem={({ item: { note: n, text: t } }) => {
           const line = n ? n.quote || n.heading : t.text, tone = n ? color.accent : color.ink;
           return (
-            <Pressable accessibilityRole="button" onPress={() => open(n ? `/read/${n.bookId}?at=${encodeURIComponent(n.target)}&note=${n.id}` : `/read/${t.bookId}?at=${encodeURIComponent(t.row)}`)} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line, gap: 2 }}>
+            <Pressable accessibilityRole="button" onPress={() => open(n ? `/read/${n.bookId}?study=1&at=${encodeURIComponent(n.target)}` : `/read/${t.bookId}?at=${encodeURIComponent(t.row)}`)} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line, gap: 2 }}>
               {arabic.test(line) ? <Text numberOfLines={1} style={[script(t?.lang === "ur" ? "ur" : "ar", t?.lang === "ur" ? 16 : 20), { color: tone }, n && { textAlign: "left" }]}>{line}</Text> : <T as="smallStrong" tone={tone} numberOfLines={2}>{line}</T>}
               {n && <T numberOfLines={4}>{n.body}</T>}
               <T as="small" tone={color.soft}>{n ? `${n.professor}, ${month(n.startedAt)}, ${names?.get(n.bookId) ?? ""}` : names?.get(t.bookId) ?? ""}</T>

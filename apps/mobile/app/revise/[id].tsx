@@ -68,7 +68,7 @@ export default function Revise() {
                 <NoteLine who={n.professor} by={`${n.professor}, ${month(n.startedAt)}`} body={n.body} quote={quote} lang={lang} />
               </Rise>
             ))}
-          {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: 44 }} onPress={() => router.push(`/read/${card.bookId}?at=${encodeURIComponent(targetOf(row))}&note=all`)}>See it in the book</Button>}
+          {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: 44 }} onPress={() => router.push(`/read/${card.bookId}?study=1&at=${encodeURIComponent(targetOf(row))}`)}>See it in the book</Button>}
         </Animated.View>
       </ScrollView>
       <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 20) }}>

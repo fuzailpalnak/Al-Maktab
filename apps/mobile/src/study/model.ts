@@ -52,6 +52,20 @@ export function locate(note: Pick<Note, "from" | "to" | "quote">, words: string[
   return best;
 }
 
+/** What a text is, to find it again among the noted ones. A hadith that recites a verse is both. */
+export type Kind = "quran" | "hadith" | "saying";
+/**
+ * The library marks verses; the rest goes by the words. What names the Prophet ﷺ counts as hadith, and what is set in
+ * the brackets of the Quran, or comes after "Allah says", as a verse. Everything else is a saying, or some other text.
+ */
+export function kindsOf(unit: Pick<StudyUnit, "verse" | "lines">): Kind[] {
+  if (unit.verse) return ["quran"];
+  const said = unit.lines.filter((l) => l.quiet).map((l) => fold(l.text)), own = unit.lines.filter((l) => !l.quiet).map((l) => l.text).join(" ").trim();
+  if (said.some((l) => /قال (الله )?تعالي/.test(l)) || /^[﴿{][^﴾}]*[﴾}][\s.]*$/.test(own)) return ["quran"];
+  const all = unit.lines.map((l) => l.text).join(" ");
+  return [fold(all).includes(fold("ﷺ")) ? "hadith" : "saying", ...(/[﴿﴾{}]/.test(all) ? ["quran"] as const : [])];
+}
+
 export interface Marks { /** There is a note on the whole text */ whole: boolean; words: boolean[] }
 export function marksOf(notes: Note[], words: string[]): Marks {
   const marks: Marks = { whole: false, words: words.map(() => false) };
@@ -60,6 +74,12 @@ export function marksOf(notes: Note[], words: string[]): Marks {
     if (at) marks.words.fill(true, at.from, at.to + 1); else marks.whole = true;
   }
   return marks;
+}
+
+/** Where other notes begin or end than on the word before: two noted words side by side are not one phrase. */
+export function breaksOf(notes: Note[], words: string[]): boolean[] {
+  const places = notes.map((n) => locate(n, words)).filter((r) => r !== null);
+  return words.map((_, i) => places.some((r) => r.from === i || r.to === i - 1));
 }
 
 /** The notes on a word, the closest first: one on the word itself before one on the sentence around it. */
@@ -111,6 +131,24 @@ export function rowsOf(book: StudyBook): Row[] {
 }
 /** The first pages of a book, before its first title. */
 export const isUntitled = ({ title }: Pick<StudySection, "title">) => !title.ur && !title.ar && !title.roman;
+/** The rows to show. A title printed twice is shown once, unless there are notes on the second; the first pages have none to show. */
+export function shownRows(book: StudyBook, noted: Set<string>): Row[] {
+  return rowsOf(book).filter((r) => {
+    if (!r.unit && isUntitled(r.section)) return noted.has(r.section.key) || r.section.lostPages.length > 0;
+    const sub = r.unit && subtitleOf(r.section);
+    return !sub || sub.key !== r.unit!.key || noted.has(sub.key);
+  });
+}
+/** Where studying stops: the rows with notes, in the order of the book. A text that stands twice counts once. */
+export function stopsOf(rows: Row[], on: Map<string, Note[]>): number[] {
+  const seen = new Set<string>();
+  return rows.flatMap((r, i) => { const t = targetOf(r); return on.has(t) && !seen.has(t) ? (seen.add(t), [i]) : []; });
+}
+/** What a text says, without the words that introduce it. */
+export function ownText(unit: Pick<StudyUnit, "lines">): string {
+  const own = unit.lines.filter((l) => !l.quiet);
+  return (own.length ? own : unit.lines).map((l) => l.text).join(" ");
+}
 /** How many sections each one stands in. */
 export function depthsOf(sections: Pick<StudySection, "level">[]): number[] {
   const around: number[] = [];

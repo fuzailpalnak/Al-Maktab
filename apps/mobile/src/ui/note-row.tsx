@@ -3,22 +3,22 @@ import { TextInput, View } from "react-native";
 import { useStore } from "../data/use.tsx";
 import type { Note } from "../study/model.ts";
 import { initial, month } from "../study/names.ts";
-import { Button, IconButton, Star, T } from "./parts.tsx";
+import { Button, IconButton, Slips, Star, T } from "./parts.tsx";
 import { type, useColor } from "./theme.ts";
 
 /** A note as it was written. It can only be read until the pencil is pressed. */
-export function NoteRow({ note, elsewhere, onDeleted }: { note: Note; /** The other book it was written in */ elsewhere?: string; onDeleted: (id: string) => void }) {
+export function NoteRow({ note, book, onDeleted }: { note: Note; /** The one it was written in */ book: { id: number; name: string }; onDeleted: (id: string) => void }) {
   const store = useStore(), color = useColor();
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <View style={{ flexDirection: "row", gap: 12, paddingVertical: 8 }}>
       <Star size={32}>{initial(note.professor)}</Star>
       <View style={{ flex: 1 }}>
-        <T as="small" tone={color.soft}>{note.professor}, {month(note.startedAt)}{elsewhere ? `, in ${elsewhere}` : ""}</T>
+        <T as="small" tone={color.soft}>{note.professor}, {month(note.startedAt)}</T>
         {draft === null ? (
           <View style={{ flexDirection: "row", gap: 4 }}>
             <T style={{ flex: 1 }} selectable>{note.body}</T>
-            <IconButton icon="edit" label="Edit note" tone={color.soft} fill="transparent" style={{ marginTop: -10, marginRight: -12 }} onPress={() => setDraft(note.body)} />
+            <IconButton icon="edit" label="Edit note" tone={color.soft} fill="transparent" style={{ marginTop: -10, marginRight: -12, marginBottom: -10 }} onPress={() => setDraft(note.body)} />
           </View>
         ) : (
           <View>
@@ -31,6 +31,7 @@ export function NoteRow({ note, elsewhere, onDeleted }: { note: Note; /** The ot
             </View>
           </View>
         )}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 4 }}><Slips books={[book.id]} /><T as="small" tone={color.soft} numberOfLines={1} style={{ flex: 1 }}>{book.name}</T></View>
       </View>
     </View>
   );

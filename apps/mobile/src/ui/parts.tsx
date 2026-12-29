@@ -132,6 +132,7 @@ const ICONS = {
   plus: "M12 5v14M5 12h14", check: "M5 12.5l4.5 4.5L19 7.5", edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", list: "M4 6h16M4 12h16M4 18h10",
   book: "M12 6.5C10 5 7 4.5 3.5 4.5v13c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5zM12 6.5v13", cards: "M8 8h12v12H8zM16 8V4H4v12h4",
+  note: "M6 3h9l4 4v14H6zM15 3v4h4M9.5 12h6M9.5 16h6",
   person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6",
 };
 export type IconName = keyof typeof ICONS;
@@ -140,11 +141,11 @@ export function Icon({ name, size = 20, tone }: { name: IconName; size?: number;
   return <Svg width={size} height={size} viewBox="0 0 24 24"><Path d={ICONS[name]} stroke={tone ?? color.soft} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>;
 }
 
-export function IconButton({ icon, label, onPress, tone, fill, style }: { icon: IconName; label: string; onPress: () => void; tone?: string; fill?: string; style?: StyleProp<ViewStyle> }) {
+export function IconButton({ icon, label, onPress, tone, fill, disabled, style }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean; tone?: string; fill?: string; style?: StyleProp<ViewStyle> }) {
   const color = useColor();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4}
-      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: fill ?? color.button, opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] }, style]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={!!disabled} onPress={onPress} hitSlop={4}
+      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: fill ?? color.button, opacity: disabled ? 0.4 : pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] }, style]}>
       <Icon name={icon} tone={tone ?? color.ink} />
     </Pressable>
   );
@@ -156,7 +157,7 @@ const lookOf = (look: Look, c: Colors) => ({
   main: { fill: "transparent", tone: color.onAccent }, quiet: { fill: c.button, tone: c.ink }, light: { fill: color.card, tone: color.ink },
   tint: { fill: c.accentTint, tone: c.accent }, bare: { fill: "transparent", tone: c.soft }, on: { fill: c.accent, tone: c.onChoice },
 })[look];
-export function Button({ children, onPress, look = "quiet", icon, big, disabled, style, tone: own }: { /** Instead of the look's own */ tone?: string; children: string; onPress: () => void; look?: Look; icon?: IconName; big?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
+export function Button({ children, onPress, look = "quiet", icon, after, big, disabled, style, tone: own }: { /** Instead of the look's own */ tone?: string; children: string; onPress: () => void; look?: Look; icon?: IconName; /** After the words */ after?: IconName; big?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
   const c = useColor(), made = lookOf(look, c);
   const { fill, tone } = disabled ? { fill: c.line, tone: c.soft } : { fill: made.fill, tone: own ?? made.tone };
   return (
@@ -165,6 +166,7 @@ export function Button({ children, onPress, look = "quiet", icon, big, disabled,
       {look === "main" && !disabled && <View style={[over, { borderRadius: 28, overflow: "hidden" }]}><Surface tones={press} down /></View>}
       {icon && <View><Icon name={icon} size={16} tone={tone} /></View>}
       <T as={big ? "strong" : "smallStrong"} tone={tone} numberOfLines={1}>{children}</T>
+      {after && <View><Icon name={after} size={18} tone={tone} /></View>}
     </Pressable>
   );
 }
@@ -193,9 +195,9 @@ export function OwnTitle({ title, name, size, style }: { title: Title; name: str
   return <Text numberOfLines={3} style={[script(own?.lang ?? "en", fit), { color: "#FFFFFF" }, style]}>{text}</Text>;
 }
 /** A book drawn from its title. */
-export function Cover({ id, title, name, height }: { id: number; title: Title; name: string; height: number }) {
+export function Cover({ id, title, name, height, foot = 0 }: { id: number; title: Title; name: string; height: number; /** Room at the bottom for what lies on it */ foot?: number }) {
   return (
-    <View style={{ height, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, overflow: "hidden", justifyContent: "center", paddingLeft: 18, paddingRight: 12, boxShadow: "0 10px 24px rgba(40,24,16,0.18)" }}>
+    <View style={{ height, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, overflow: "hidden", justifyContent: "center", paddingLeft: 18, paddingRight: 12, paddingBottom: foot, boxShadow: "0 10px 24px rgba(40,24,16,0.18)" }}>
       <Surface tones={coverOf(id)} /><Pattern opacity={0.3} fade="corner" size={[165, 188]} tile={42} /><Fold />
       <OwnTitle title={title} name={name} size={24} style={{ textAlign: "center" }} />
     </View>
@@ -209,6 +211,11 @@ export function Spine({ id, small }: { id: number; small?: boolean }) {
       <Surface tones={coverOf(id)} />{!small && <Star size={20} fill="rgba(255,255,255,0.5)" />}
     </View>
   );
+}
+
+/** Which books, by the colours of their covers. */
+export function Slips({ books }: { books: number[] }) {
+  return <View style={{ flexDirection: "row", gap: 3 }}>{books.slice(0, 6).map((id) => <View key={id} style={{ width: 12, height: 17, borderRadius: 3, borderTopLeftRadius: 1, borderBottomLeftRadius: 1, backgroundColor: coverOf(id)[1] }} />)}</View>;
 }
 
 export function Panel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {

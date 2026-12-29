@@ -29,15 +29,27 @@ export default function Shelf() {
         </>}
         renderItem={({ item: b, index }) => (
           <Rise after={Math.min(index, 5) * 60} style={{ flex: 1, maxWidth: "47%" }}>
-            <Pressable accessibilityRole="button" accessibilityLabel={b ? plainTitle(b.title, b.name) : "Get a book"} onPress={() => router.push(b ? `/read/${b.id}?cover=1` : "/library")} style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}>
-              {b ? <Cover id={b.id} title={b.title} name={b.name} height={176} />
-                : <View style={{ height: 176, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderStyle: "dashed", borderColor: "#D9B9B1", borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, backgroundColor: "rgba(255,255,255,0.6)" }}><Icon name="plus" size={28} tone={color.accent} /></View>}
+            <Pressable accessibilityRole="button" accessibilityLabel={b ? `Take notes in ${plainTitle(b.title, b.name)}` : "Get a book"} onPress={() => router.push(b ? `/read/${b.id}?ask=1&cover=1` : "/library")} style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}>
+              {b ? <Cover id={b.id} title={b.title} name={b.name} height={200} foot={56} />
+                : <View style={{ height: 200, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderStyle: "dashed", borderColor: "#D9B9B1", borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, backgroundColor: "rgba(255,255,255,0.6)" }}><Icon name="plus" size={28} tone={color.accent} /></View>}
               <T as="strong" tone={b ? color.ink : color.accent} style={{ paddingTop: 12 }} numberOfLines={2}>{b ? plainTitle(b.title, b.name) : "Get a book"}</T>
               <T as="small" tone={color.soft} style={{ paddingTop: 2 }}>{b ? tally(b.notes, b.professors, 0) || "No notes yet" : "From the library"}</T>
             </Pressable>
+            {b && <Doors book={b} />}
           </Rise>
         )} />
     </Screen>
+  );
+}
+
+/** Two ways into a book, on its cover: the pencil to take notes, the open book to study them. */
+function Doors({ book: b }: { book: ShelfBook }) {
+  const router = useRouter(), name = plainTitle(b.title, b.name), none = !b.notes && !b.linked, half = { flex: 1, width: undefined };
+  return (
+    <View style={{ position: "absolute", top: 144, left: 18, right: 12, flexDirection: "row", gap: 8 }}>
+      <IconButton icon="edit" label={`Take notes in ${name}`} fill={color.card} style={half} onPress={() => router.push(`/read/${b.id}?ask=1&cover=1`)} />
+      <IconButton icon="book" label={none ? `Study ${name}, once there are notes` : `Study ${name}`} disabled={none} {...(none && { tone: "#FFFFFF" })} fill={none ? "rgba(0,0,0,0.3)" : color.card} style={half} onPress={() => router.push(`/study/${b.id}?cover=1`)} />
+    </View>
   );
 }
 
@@ -56,19 +68,19 @@ function AccountButton() {
 /** The book in hand: one press back to the place where the last lesson stopped. */
 function GoOn({ book: b, notebook, far }: Resume) {
   const narrow = useWindowDimensions().width < 360;
-  const router = useRouter(), study = () => router.push(`/read/${b.id}?cover=1`);
+  const router = useRouter(), none = !b.notes && !b.linked, write = () => router.push(notebook ? `/read/${b.id}?notebook=${notebook.id}&cover=1` : `/read/${b.id}?ask=1&cover=1`);
   return (
     <View style={{ borderTopLeftRadius: 6, borderBottomLeftRadius: 6, borderTopRightRadius: 28, borderBottomRightRadius: 28, overflow: "hidden", boxShadow: "0 16px 32px rgba(40,24,16,0.2)" }}>
       <Surface tones={coverOf(b.id)} /><Pattern opacity={0.28} fade="corner" size={[350, 240]} /><Fold width={8} />
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${plainTitle(b.title, b.name)}`} onPress={study} style={{ paddingTop: 16, paddingBottom: 20, paddingLeft: 32, paddingRight: 24 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Take notes in ${plainTitle(b.title, b.name)}`} onPress={write} style={{ paddingTop: 16, paddingBottom: 20, paddingLeft: 32, paddingRight: 24 }}>
         <OwnTitle title={b.title} name={b.name} size={30} />
         <T as="title" tone="#FFFFFF" style={{ paddingTop: 8 }} numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
         <T as="small" tone="#FFFFFF" style={{ paddingTop: 4 }}>{notebook ? withWhom(notebook.professor) : "No notes yet"}</T>
         {far > 0 && <View style={{ height: 4, borderRadius: 2, marginTop: 20, backgroundColor: "rgba(255,255,255,0.26)" }}><View style={{ height: 4, borderRadius: 2, width: `${Math.max(3, far * 100)}%`, backgroundColor: "#FFFFFF" }} /></View>}
       </Pressable>
       <View style={{ flexDirection: "row", gap: 8, paddingLeft: narrow ? 24 : 32, paddingRight: narrow ? 16 : 24, paddingBottom: 24 }}>
-        <Button look="light" big {...(!narrow && { icon: "edit" })} style={{ flex: 1, paddingHorizontal: 12 }} onPress={() => router.push(notebook ? `/read/${b.id}?notebook=${notebook.id}&cover=1` : `/read/${b.id}?ask=1&cover=1`)}>{notebook ? "Continue notes" : "Start notes"}</Button>
-        <Button look="light" big style={{ backgroundColor: "rgba(0,0,0,0.26)", ...(narrow && { paddingHorizontal: 16 }) }} tone="#FFFFFF" onPress={study}>Study</Button>
+        <Button look="light" big {...(!narrow && { icon: "edit" })} style={{ flex: 1.25, paddingHorizontal: 8 }} onPress={write}>Take notes</Button>
+        <Button look="light" big disabled={none} {...(!narrow && { icon: "book" })} style={{ flex: 1, paddingHorizontal: 8, ...(none && { opacity: 0.55 }) }} onPress={() => router.push(`/study/${b.id}?cover=1`)}>Study</Button>
       </View>
     </View>
   );

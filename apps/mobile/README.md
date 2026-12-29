@@ -22,14 +22,23 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   `app/welcome.tsx` and the hint in the reader teach this: change them together with it.
 - **Part of a text** is stored as word numbers and the words themselves. `locate` in `src/study/model.ts` finds them
   again in another book's printing.
-- **A notebook** is one book with one professor. While writing, only its own notes are shown; studying shows them all.
-  The professor is asked for when a book is added, and changed at the top of the reader (`src/ui/reader-top.tsx`).
-- **The reader** opens at once from everywhere. Its address says how: `notebook` to write, `at` and `note` for a place
-  and the note to show there, `ask` to ask for the professor, `cover` for the opening cover.
-- **The page** (`RowView` in `app/read/[id].tsx`): sections stand in ink under a line with the star, those inside them in a
+- **Two ways into a book**, chosen on its cover (`app/(tabs)/index.tsx`), never inside it: the pencil to take notes, the open book
+  to study. Both show the book through `app/read/[id].tsx`; its address says how: `study` to study, `at` for a place, `notebook`
+  for the one to write in, `ask` to ask for the professor if there is none yet, `cover` for the opening cover.
+- **Taking notes** (`src/reader/write.tsx`) shows only the notes of one notebook: one book with one professor. The professor is
+  asked for when a book is added, and changed at the top.
+- **Studying** (`src/reader/study.tsx`) only shows notes; nothing can be added or changed there. It begins with the list of all
+  texts with notes (`app/study/[id].tsx`). The notes stand right under their text, those from other books too, and Next goes from
+  text to text. Where it stopped is in `meta` (`study:…`), apart from the place of the lessons (`place:…`).
+- **The page** (`src/reader/row-view.tsx`, for both): sections stand in ink under a line with the star, those inside them in a
   lighter tone under a plain line. Printed numbers are left out. What is on the book's first page is set as a title page.
+  `src/reader/book-list.ts` finds and keeps the place in the book.
 - **Footnotes** have their number after the word they explain (`word` in the library's answer) and open right under the
   text. Books saved before the library knew the word are fetched again when the app starts (`fetchPlaces`).
+- **Notes** (`app/(tabs)/notes.tsx`) lists every text with notes once, however many books print it; `app/text/[key].tsx` shows
+  one with all notes on it, and those on a word when it is tapped. Notes on titles are left out on purpose. What a text
+  is (verse, hadith, saying) is in the table `texts`, made together with `passages`. The library marks only verses; the rest is
+  told by the words (`kindsOf` in `src/study/model.ts`), so a text can stand under the wrong filter, but never outside "All".
 - **Search** goes through the notes and the texts of the books on the phone. Those texts are in the table `passages`,
   made from the book whenever it is saved (`#index` in `src/data/store.ts`).
 - **Revising** goes in rounds of eight texts, from one book or all: never remembered first, then the longest ago
@@ -42,7 +51,7 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 
 ## Layout
 
-`app/` the screens, by address; `app/(tabs)` the three behind the bar at the bottom. `src/study/` rules, pure. `src/data/` storage, servers, sync. `src/ui/` what things look
+`app/` the screens, by address; `app/(tabs)` the four behind the bar at the bottom. `src/reader/` a book open to write or to study. `src/study/` rules, pure. `src/data/` storage, servers, sync. `src/ui/` what things look
 like: colours, typefaces and sizes are all in `src/ui/theme.ts`.
 Inside the reader take colours from `useColor()`, never from `color`: only so do they follow the night page.
 

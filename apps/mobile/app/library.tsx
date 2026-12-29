@@ -70,7 +70,7 @@ export default function Library() {
               <T as="strong" numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
               <T as="small" tone={color.soft}>{[b.author, `${b.pageCount} pages`].filter(Boolean).join(", ")}</T>
             </View>
-            {have.has(b.id) ? <Button look="bare" icon="check" onPress={() => router.replace(`/read/${b.id}?cover=1`)}>Open</Button>
+            {have.has(b.id) ? <Button look="bare" icon="check" onPress={() => router.replace(`/read/${b.id}?ask=1&cover=1`)}>Open</Button>
               : getting === b.id ? <ActivityIndicator accessibilityLabel="Adding" color={color.accent} style={{ width: 64 }} />
                 : <Button look="tint" disabled={getting !== undefined} onPress={() => void add(b)}>Add</Button>}
           </View>

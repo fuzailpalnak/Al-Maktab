@@ -1,7 +1,7 @@
 import type { Book, StudyBook, Title } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
-import { rowsOf, type Note, type Notebook } from "../study/model.ts";
-import { titleOf } from "../study/names.ts";
+import { kindsOf, ownText, rowsOf, targetOf, type Kind, type Note, type Notebook, type Row } from "../study/model.ts";
+import { textName, titleOf } from "../study/names.ts";
 import type { Database, Sql, Value } from "./sql.ts";
 
 export interface ShelfBook extends Pick<Book, "id" | "title" | "name" | "author" | "edition"> { notes: number; professors: number; /** On the same texts, written in other books */ linked: number }
@@ -15,6 +15,11 @@ export interface Last { bookId: number; notebookId: string | null; far?: number 
 export interface Resume { book: ShelfBook; notebook: Notebook | null; far: number }
 /** A text of a book found by its words; `row` is where the reader opens. */
 export interface Passage { bookId: number; row: string; no: string; lang: string; text: string }
+/** A text with notes, as it is listed: without its book open. */
+export interface NotedText {
+  target: string; /** None while no book on this phone has the text */ kinds: Kind[]; name: string; lang: string; text: string;
+  notes: number; /** Those the notes were written in */ books: number[]; /** Of the newest note */ at: number;
+}
 /** One text to remember, and the book to show it from. */
 export interface ToRevise { target: string; bookId: number }
 
@@ -93,13 +98,25 @@ export class Store {
       const some = rows.slice(i, i + 100);
       await sql.run(`INSERT INTO passages (book_id, at, row, no, lang, text, search) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
     }
+    const texts = new Map(book.sections.flatMap((s) => s.units).map((u): [string, Value[]] => {
+      const kinds = kindsOf(u);
+      return [u.key, [u.key, book.id, kinds.join(" "), textName(u, kinds), u.lang, ownText(u).split(" ").slice(0, 40).join(" ")]];
+    }));
+    await sql.run("DELETE FROM texts WHERE book_id = ?", book.id);
+    const all = [...texts.values()];
+    for (let i = 0; i < all.length; i += 100) {
+      const some = all.slice(i, i + 100);
+      await sql.run(`INSERT INTO texts (key, book_id, kinds, name, lang, text) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
+    }
   }
-  /** Books that were on the phone before their texts could be searched. */
+  /** Books that were on the phone before their texts could be searched and listed. */
   async indexOld(): Promise<void> {
+    let some = false;
     for (const { id } of await this.db.all<{ id: number }>("SELECT id FROM books WHERE id NOT IN (SELECT book_id FROM passages)")) {
       const book = await this.book(id);
-      if (book) await this.db.transaction((sql) => this.#index(sql, book));
+      if (book) { await this.db.transaction((sql) => this.#index(sql, book)); some = true; }
     }
+    if (some) this.changed();
   }
   /** Books saved before footnotes knew the word they belong to. */
   async withoutPlaces(): Promise<number[]> {
@@ -173,6 +190,31 @@ export class Store {
 
   async latest(limit = 20): Promise<Note[]> {
     return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 ORDER BY n.created_at DESC LIMIT ?`, limit)).map(toNote);
+  }
+
+  // --- all notes on one text ---
+
+  /** Every text with notes, the one noted last on top. Titles are not texts: notes on them stay with their book. */
+  async notedTexts(): Promise<NotedText[]> {
+    const rows = await this.db.all<Omit<NotedText, "kinds" | "books"> & { kinds: string; books: string }>(`
+      SELECT g.target, g.notes, g.books, g.at, coalesce(t.kinds, '') AS kinds, coalesce(t.name, 'Text') AS name, coalesce(t.lang, 'ar') AS lang, coalesce(t.text, g.heading) AS text
+        FROM (SELECT n.target, count(*) AS notes, group_concat(DISTINCT n.book_id) AS books, max(n.created_at) AS at, n.heading
+                FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0
+               WHERE n.deleted = 0 AND n.target NOT LIKE 's:%' GROUP BY n.target) g
+        LEFT JOIN texts t ON t.key = g.target AND t.book_id = (SELECT min(book_id) FROM texts WHERE key = g.target)
+       ORDER BY g.at DESC, g.target`);
+    return rows.map((r) => ({ ...r, kinds: r.kinds.split(" ").filter(Boolean) as Kind[], books: r.books.split(",").map(Number).sort((a, b) => a - b) }));
+  }
+  /** Every note on one text, whichever book it was written in. */
+  async notesOn(target: string): Promise<Note[]> {
+    return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 AND n.target = ? ORDER BY n.created_at`, target)).map(toNote);
+  }
+  /** The text as the book prints it that most of its notes were written in; null when no book here has it. */
+  async textOf(target: string): Promise<Row | null> {
+    const from = await this.db.get<{ id: number }>(`SELECT t.book_id AS id FROM book_texts t WHERE t.key = ?
+      ORDER BY (SELECT count(*) FROM notes n WHERE n.target = t.key AND n.book_id = t.book_id AND n.deleted = 0) DESC, t.book_id LIMIT 1`, target);
+    const book = from && await this.book(from.id);
+    return book ? rowsOf(book).find((r) => targetOf(r) === target) ?? null : null;
   }
 
   async addNote(note: NewNote): Promise<string> {

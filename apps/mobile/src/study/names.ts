@@ -1,4 +1,5 @@
 import type { StudyBook, StudySection, StudyUnit, Title } from "@almaktab/contracts";
+import type { Kind } from "./model.ts";
 import { withoutBullet } from "@almaktab/reading";
 
 const SURAHS = "Al-Fatihah,Al-Baqarah,Aal-Imran,An-Nisa,Al-Ma'idah,Al-An'am,Al-A'raf,Al-Anfal,At-Tawbah,Yunus,Hud,Yusuf,Ar-Ra'd,Ibrahim,Al-Hijr,An-Nahl,Al-Isra,Al-Kahf,Maryam,Ta-Ha,Al-Anbiya,Al-Hajj,Al-Mu'minun,An-Nur,Al-Furqan,Ash-Shu'ara,An-Naml,Al-Qasas,Al-Ankabut,Ar-Rum,Luqman,As-Sajdah,Al-Ahzab,Saba,Fatir,Ya-Sin,As-Saffat,Sad,Az-Zumar,Ghafir,Fussilat,Ash-Shura,Az-Zukhruf,Ad-Dukhan,Al-Jathiyah,Al-Ahqaf,Muhammad,Al-Fath,Al-Hujurat,Qaf,Adh-Dhariyat,At-Tur,An-Najm,Al-Qamar,Ar-Rahman,Al-Waqi'ah,Al-Hadid,Al-Mujadilah,Al-Hashr,Al-Mumtahanah,As-Saff,Al-Jumu'ah,Al-Munafiqun,At-Taghabun,At-Talaq,At-Tahrim,Al-Mulk,Al-Qalam,Al-Haqqah,Al-Ma'arij,Nuh,Al-Jinn,Al-Muzzammil,Al-Muddaththir,Al-Qiyamah,Al-Insan,Al-Mursalat,An-Naba,An-Nazi'at,Abasa,At-Takwir,Al-Infitar,Al-Mutaffifin,Al-Inshiqaq,Al-Buruj,At-Tariq,Al-A'la,Al-Ghashiyah,Al-Fajr,Al-Balad,Ash-Shams,Al-Layl,Ad-Duha,Ash-Sharh,At-Tin,Al-Alaq,Al-Qadr,Al-Bayyinah,Az-Zalzalah,Al-Adiyat,Al-Qari'ah,At-Takathur,Al-Asr,Al-Humazah,Al-Fil,Quraysh,Al-Ma'un,Al-Kawthar,Al-Kafirun,An-Nasr,Al-Masad,Al-Ikhlas,Al-Falaq,An-Nas".split(",");
@@ -22,6 +23,11 @@ export function verseName({ verse }: Pick<StudyUnit, "verse">): string | null {
   if (!verse) return null;
   return `${SURAHS[verse.surah - 1]} ${verse.ayahFrom}${verse.ayahTo > verse.ayahFrom ? `–${verse.ayahTo}` : ""}`;
 }
+/** What a text is called where it stands without its book. */
+export function textName(unit: Pick<StudyUnit, "verse" | "lang">, kinds: Kind[]): string {
+  const verse = verseName(unit), own = kinds[0] === "hadith" ? "Hadith" : unit.lang === "ar" ? "Saying" : "Text";
+  return verse ?? (kinds[0] === "quran" ? "Verse" : kinds.includes("quran") ? `${own} with a verse` : own);
+}
 /** What a section is called. The first pages stand under no title of their own: they go by the book's. */
 export function sectionTitle(book: Pick<StudyBook, "title" | "name">, section: StudySection): ReturnType<typeof titleOf> {
   const own = titleOf(section.title);
@@ -40,6 +46,11 @@ export const tally = (notes: number, professors: number, linked: number) =>
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 export const month = (at: number) => { const d = new Date(at); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 export const day = (at: number) => { const d = new Date(at); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+/** How long ago, as closely as it matters. */
+export function when(at: number, now = Date.now()): string {
+  const d = new Date(at), today = new Date(now), days = Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  return days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.getFullYear() === today.getFullYear() ? `${d.getDate()} ${MONTHS[d.getMonth()]}` : month(at);
+}
 /** Stands where a professor's name would, for someone who studies alone. */
 export const ALONE = "On my own";
 export const withWhom = (professor: string) => (professor === ALONE ? ALONE : `With ${professor}`);

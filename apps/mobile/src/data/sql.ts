@@ -75,6 +75,14 @@ const MIGRATIONS = [`
     book_id INTEGER NOT NULL, at INTEGER NOT NULL, row TEXT NOT NULL, no TEXT NOT NULL, lang TEXT NOT NULL,
     text TEXT NOT NULL, search TEXT NOT NULL, PRIMARY KEY (book_id, at)
   );
+`, `
+  -- what each text is and how it begins, to list the noted ones without opening their books; made together with passages
+  CREATE TABLE texts (
+    key TEXT NOT NULL, book_id INTEGER NOT NULL, kinds TEXT NOT NULL, name TEXT NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL,
+    PRIMARY KEY (key, book_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX texts_book ON texts (book_id);
+  DELETE FROM passages;                                        -- so that both are made for the books already here
 `];
 
 export async function migrate(db: Database): Promise<void> {

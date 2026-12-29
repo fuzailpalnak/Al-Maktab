@@ -6,6 +6,7 @@ import { useStored } from "../../src/data/use.tsx";
 import { byTarget, kindsOf, ownText, shownRows, stopsOf, targetOf, type Row } from "../../src/study/model.ts";
 import { count, plainTitle, textName } from "../../src/study/names.ts";
 import { CoverOpens } from "../../src/ui/cover-opens.tsx";
+import { Loading } from "../../src/ui/loading.tsx";
 import { Button, Fade, Header, rowStyle, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
 import { color, script } from "../../src/ui/theme.ts";
@@ -24,6 +25,7 @@ export default function StudyList() {
   const open = (row: Row) => router.push(`/read/${id}?study=1&at=${encodeURIComponent(targetOf(row))}`);
   return (
     <Screen wash="plain">
+      {!(book && texts) && <Loading>Opening your notes…</Loading>}
       {book && texts && <>
         <Header title={plainTitle(book.title, book.name)} {...(notes > 0 && { sub: `${count(notes, "note")} on ${count(texts.length, texts.every((t) => t.row.unit) ? "text" : "place")}` })} />
         <FlatList data={texts} keyExtractor={(t) => t.row.key} contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 140 }}

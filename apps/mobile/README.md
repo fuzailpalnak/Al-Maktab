@@ -33,6 +33,12 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 - **The page** (`src/reader/row-view.tsx`, for both): sections stand in ink under a line with the star, those inside them in a
   lighter tone under a plain line. Printed numbers are left out. What is on the book's first page is set as a title page.
   `src/reader/book-list.ts` finds and keeps the place in the book.
+- **The library** (`app/library.tsx`) fetches the names of the books, never the books. The last list shows at once while the new one
+  is on its way; one book is fetched when it is added, and only added books are on the phone (about 0.3 MB each).
+- **Waiting** is shown by `src/ui/loading.tsx`: `Loading` for a screen (only after a moment, so that quick ones do not flicker),
+  `Working` for a line, and `busy` on a `Button` for what it began, which also keeps it from being pressed twice.
+- **Under every note** (`src/ui/note-meta.tsx`): under whom it was learned, the day, date and time it was written, and its book.
+  These come from `created_at` and the notebook, so older notes have them too, and they are backed up.
 - **Footnotes** have their number after the word they explain (`word` in the library's answer) and open right under the
   text. Books saved before the library knew the word are fetched again when the app starts (`fetchPlaces`).
 - **Notes** (`app/(tabs)/notes.tsx`) lists every text with notes once, however many books print it; `app/text/[key].tsx` shows

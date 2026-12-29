@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Al-Maktab</title>
+<title>مكتبة أبي زيد</title>
 <meta name="description" content="A library of Arabic, Urdu and Roman Urdu books, with search in the Arabic text.">
 <meta name="theme-color" content="#F9F9F7">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -11,7 +11,8 @@
 <script src="/theme.js"></script>
 </head>
 <body>
-<div id="root"></div>
+<!-- shown until the app itself has loaded, which then takes its place -->
+<div id="root"><div class="splash" role="status" aria-label="Loading"><span class="word" lang="ar" dir="rtl">مكتبة أبي زيد</span><span class="spinner"></span></div></div>
 <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

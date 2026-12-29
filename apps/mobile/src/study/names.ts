@@ -46,6 +46,9 @@ export const tally = (notes: number, professors: number, linked: number) =>
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 export const month = (at: number) => { const d = new Date(at); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 export const day = (at: number) => { const d = new Date(at); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+const DAYS = "Sunday Monday Tuesday Wednesday Thursday Friday Saturday".split(" ");
+/** The day, the date and the time, with the hours as the phone shows them. */
+export const stamp = (at: number, locale?: string) => `${DAYS[new Date(at).getDay()]}, ${day(at)}, ${new Date(at).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`;
 /** How long ago, as closely as it matters. */
 export function when(at: number, now = Date.now()): string {
   const d = new Date(at), today = new Date(now), days = Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
@@ -53,5 +56,5 @@ export function when(at: number, now = Date.now()): string {
 }
 /** Stands where a professor's name would, for someone who studies alone. */
 export const ALONE = "On my own";
-export const withWhom = (professor: string) => (professor === ALONE ? ALONE : `With ${professor}`);
+export const under = (professor: string) => (professor === ALONE ? ALONE : `Under ${professor}`);
 export const initial = (professor: string) => professor === ALONE ? "Me" : [...(professor.trim().split(/\s+/).at(-1) ?? "")][0]?.toUpperCase() ?? "?";

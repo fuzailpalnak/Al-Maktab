@@ -77,6 +77,13 @@ button.link { text-decoration-color: var(--accent-rubric) }
 .solid { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; font-size: 12px; background: var(--ink-primary); color: var(--bg-paper); border: 1px solid var(--rule-strong) }
 .solid:hover { background: var(--bg-paper); color: var(--ink-primary) }
 
+/* --- waiting: a turning ring beside words that say what for. It fades in late, so a quick answer does not flicker --- */
+.spinner { flex: none; display: inline-block; width: 1em; height: 1em; border: 2px solid var(--rule-hairline); border-top-color: currentColor; border-radius: 50%; animation: turn .8s linear infinite }
+.loading { display: inline-flex; align-items: center; gap: 10px; color: var(--ink-secondary); animation: come .3s ease-out .2s both }
+button[aria-busy="true"]:disabled { opacity: 1 }
+@keyframes turn { to { transform: rotate(1turn) } }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
 /* --- the sheet, its spine and its rows --- */
 .sheet { --m: 30%; max-width: 1120px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 0 var(--side); display: flex; flex-direction: column }
 .body { position: relative; flex: 1; padding-bottom: 96px }
@@ -131,9 +138,8 @@ kbd { display: grid; place-items: center; width: 28px; height: 28px; border: 1px
 /* --- home --- */
 .hero { padding-top: 32px }
 .hero .main { text-align: right }
-.hero .word { display: block; font-size: 176px; line-height: 2; margin-block: -40px -24px }
-.hero .margin { align-self: end; padding-bottom: 88px }
-.hero .display { font-size: 32px; line-height: 1.3 }
+.hero .word { display: block; font-size: 148px; line-height: 2; margin-block: -24px -16px; white-space: nowrap }
+.hero .margin { align-self: end; padding-bottom: 80px }
 .hero .second { font-size: 14px }
 .resume { margin-top: 72px; border-top: 1px solid var(--rule-hairline) }
 .resume .topic-name { display: block; color: var(--ink-secondary); font-size: 15px }
@@ -141,8 +147,10 @@ kbd { display: grid; place-items: center; width: 28px; height: 28px; border: 1px
 .track { display: block; height: 2px; margin: 16px 0 12px; background: var(--rule-hairline) }
 .track span { display: block; height: 2px; margin-left: auto; background: var(--accent-rubric) } /* it fills the way the book is read */
 .cue { color: var(--ink-primary) }
-.splash { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--bg-paper) }
-.splash .word { font-size: 120px; animation: come .4s ease-out }
+.splash { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 24px; background: var(--bg-paper) }
+.splash .word { font-size: min(96px, 15vw); white-space: nowrap }
+.splash .spinner { width: 24px; height: 24px }
+#root > .splash[role] { animation: come .3s ease-out .2s both }
 @keyframes come { from { opacity: 0 } }
 
 /* --- books --- */
@@ -210,7 +218,7 @@ kbd { display: grid; place-items: center; width: 28px; height: 28px; border: 1px
 .strip nav > a { display: inline-flex; align-items: center; min-height: 44px }
 .strip nav > span { color: var(--ink-muted) }
 .strip .which { min-width: 0 }
-.strip .which > span { overflow-x: clip; text-overflow: ellipsis } /* never clipped in height: Nastaliq needs it */
+.strip .which > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis } /* never clipped in height: Nastaliq needs it */
 .strip .which:hover { text-decoration: underline 2px var(--accent-rubric); text-underline-offset: 4px }
 .read { position: absolute; inset-inline: 0; bottom: -1px; height: 2px; background: var(--accent-rubric); transform: scaleX(0); transform-origin: left }
 .strip.away:not(:hover, :focus-within) { opacity: 0 }
@@ -324,9 +332,6 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .onward { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-top: 96px; padding: 16px 0 48px; border-top: 1px solid var(--rule-hairline); clear: both }
 .onward > a { display: inline-flex; align-items: center; min-height: 44px }
 .onward > a:hover { color: var(--ink-primary); text-decoration: underline 2px var(--accent-rubric); text-underline-offset: 4px }
-.printed { position: relative; background: #fff; color: #111; border: 1px solid var(--rule-hairline) }
-.printed canvas { display: block; width: 100%; height: auto }
-.printed p { position: absolute; inset: 24px }
 
 @media (max-width: 1240px) and (min-width: 1024px) {
   .reader { --m: 268px; --g: 40px; --side: 28px }
@@ -343,7 +348,7 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
   .corpus { padding-left: 0 } .corpus a { display: flex; align-items: center; min-height: 44px }
   .link, .scopes button, .found li button { min-height: 44px }
   .line .name { font-size: 23px }
-  .hero .word { font-size: min(136px, 34vw) }
+  .hero .word { font-size: min(136px, 18.5vw) }
   .hero .margin { padding-bottom: 24px }
   .field.large input { height: 60px; font-size: 24px }
   .resume { margin-top: 56px }
@@ -354,7 +359,6 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
   .books .cue { display: inline-flex; align-items: center; min-height: 44px }
   .book h1 { font-size: 40px }
   .facts { grid-template-columns: 1fr 1fr; padding-top: 32px; align-self: auto }
-  .facts > :nth-child(5) { grid-column: 1 / -1 }
   .go { flex-wrap: wrap-reverse }
   .inside { padding-top: 40px }
   .field button.mono { white-space: normal; text-align: right }

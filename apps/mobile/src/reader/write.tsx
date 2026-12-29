@@ -9,8 +9,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Draft, Last, NotebookRow } from "../data/store.ts";
 import { useStore, useStored } from "../data/use.tsx";
 import { byTarget, marksOf, notesAt, quoteOf, targetOf, type Note, type Range, type Row } from "../study/model.ts";
-import { count, headingOf, nounOf, plainTitle, withWhom } from "../study/names.ts";
+import { count, headingOf, nounOf, plainTitle, under } from "../study/names.ts";
 import { Contents } from "../ui/contents.tsx";
+import { NoteMeta } from "../ui/note-meta.tsx";
 import { Undo } from "../ui/note-row.tsx";
 import { Button, Fade, IconButton, sheet, Star, T } from "../ui/parts.tsx";
 import { ReaderTop, type Open } from "../ui/reader-top.tsx";
@@ -47,7 +48,7 @@ export function Write({ book, rows, notebooks, notebook: given, start, ask, page
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [viewing, setViewing] = useState<{ ids: string[]; at: number } | null>(null); // a note of this notebook, open to read
   const [editing, setEditing] = useState<string | null>(null);
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(""), [saving, setSaving] = useState(false), [failed, setFailed] = useState(false);
   const [saved, setSaved] = useState<{ id: string; quote: string; lang: string } | null>(null);
   const [deleted, setDeleted] = useState<string | null>(null);
   const [contents, setContents] = useState(false), [top, setTop] = useState<Open>(ask && !notebooks.length ? "who" : null);
@@ -142,17 +143,21 @@ export function Write({ book, rows, notebooks, notebook: given, start, ask, page
   const whole = !!chosen && (!chosen.words || (chosen.words.from === 0 && chosen.words.to === row!.words.length - 1));
   const save = async () => {
     const text = body.trim();
-    if (!text || !row || !notebookId) return;
-    setBody("");
+    if (!text || !row || !notebookId || saving) return;
+    setSaving(true); setFailed(false);
+    try { await put(text, row, notebookId); } catch (e) { console.error(e); setFailed(true); } // what was typed stays
+    setSaving(false);
+  };
+  const put = async (text: string, row: Row, notebookId: string) => {
     if (editing) {
       await store.editNote(editing, text);
-      setViewing({ ids: [editing], at: 0 }); setEditing(null);
+      setBody(""); setViewing({ ids: [editing], at: 0 }); setEditing(null);
       return;
     }
     const words = whole ? null : chosen!.words;
     const id = await store.addNote({ notebookId, target: targetOf(row), from: words?.from ?? null, to: words?.to ?? null, quote: words ? quoteOf(row.words, words) : "", heading: headingOf(row.title, row.unit), body: text });
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined); // not every phone can
-    setChosen(null); setDeleted(null); setSaved({ id, quote: words ? quoteOf(row.words, words) : "", lang: row.lang });
+    setBody(""); setChosen(null); setDeleted(null); setSaved({ id, quote: words ? quoteOf(row.words, words) : "", lang: row.lang });
   };
 
   const hint = !notebook?.notes && !saved && !deleted;
@@ -162,9 +167,9 @@ export function Write({ book, rows, notebooks, notebook: given, start, ask, page
   return (
     <Screen>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <ReaderTop title={plainTitle(book.title, book.name)} about={notebook ? withWhom(notebook.professor) : "Whose lesson is it?"} read={read} page={page} onPage={onPage}
+        <ReaderTop title={plainTitle(book.title, book.name)} about={notebook ? under(notebook.professor) : "Under whom do you study?"} read={read} page={page} onPage={onPage}
           open={top} onOpen={(next) => { if (!notebookId) setChosen(null); setTop(next); }} onContents={() => { setTop(null); setContents(true); }}
-          lessons={{ notebooks, current: notebookId, onNotebook: (n) => void writeIn(n), onProfessor: (p) => void store.start(book.id, p).then(writeIn) }} />
+          lessons={{ notebooks, current: notebookId, onNotebook: (n) => void writeIn(n), onProfessor: (p) => store.start(book.id, p).then(writeIn) }} />
         <View style={{ flex: 1 }}>
           <FlashList {...props} extraData={{ on, chosen, viewing, page, activeSection, color }}
             renderItem={({ item, index }) => (
@@ -198,9 +203,10 @@ export function Write({ book, rows, notebooks, notebook: given, start, ask, page
               {open && viewing.ids.length > 1 && <Button look="bare" onPress={() => setViewing({ ...viewing, at: (viewing.at + 1) % viewing.ids.length })}>{`${viewing.at + 1} of ${viewing.ids.length}`}</Button>}
               <IconButton icon="close" label="Close" fill="transparent" tone={color.soft} style={{ marginRight: -12 }} onPress={close} />
             </View>
+            {failed && <T as="small" tone={color.accent} accessibilityLiveRegion="polite" style={{ paddingBottom: 8 }}>Your note couldn't be saved. Try again.</T>}
             {open ? (
               <View style={{ gap: 14 }}>
-                <ScrollView style={{ maxHeight: height * 0.25 }}><T selectable>{open.body}</T></ScrollView>
+                <ScrollView style={{ maxHeight: height * 0.25 }}><T selectable>{open.body}</T><NoteMeta note={open} /></ScrollView>
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   <Button icon="edit" onPress={() => { setEditing(open.id); setBody(open.body); setViewing(null); setChosen({ row: chosen!.row, words: open.from === null ? null : notesRange(open, row) }); write(); }}>Edit</Button>
                   <Button look="tint" icon="plus" onPress={() => choose(chosen!)}>New note</Button>
@@ -211,7 +217,7 @@ export function Write({ book, rows, notebooks, notebook: given, start, ask, page
                 <TextInput ref={fieldRef} multiline value={body} onChangeText={(t) => { setBody(t); }} textAlignVertical="top" accessibilityLabel="Your note"
                   placeholder="What did you learn?" placeholderTextColor={color.soft}
                   style={[type.body, { flex: 1, minWidth: 0, minHeight: 56, maxHeight: 152, color: color.ink, backgroundColor: color.sunk, borderRadius: 28, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16 }]} />
-                <Button look="main" big disabled={!body.trim()} onPress={() => void save()}>Save</Button>
+                <Button look="main" big disabled={!body.trim()} busy={saving} onPress={() => void save()}>Save</Button>
               </View>
             )}
           </Animated.View>

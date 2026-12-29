@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useBooks } from "../api.ts";
 import { Sheet } from "../components/frame.tsx";
-import { Failed, Message } from "../components/messages.tsx";
+import { Failed, Loading, Message } from "../components/messages.tsx";
 import { useSlash } from "../components/search-field.tsx";
 import { placeIn, placePath, progress } from "../lib/progress.ts";
 import { count, plainTitle, titleMatches, titles } from "../lib/text.ts";
@@ -34,10 +34,10 @@ export function BooksScreen() {
   const authors = new Set(data?.map((b) => b.author));
   const author = authors.size === 1 ? [...authors][0] : null;
   return (
-    <Sheet name="books" at="books" title="Books">
+    <Sheet name="books" at="books" title="Books & Notes">
       <main>
         <div className="row title">
-          <h1 className="main display">Books</h1>
+          <h1 className="main display">Books &amp; Notes</h1>
           <p className="margin second">{author && `by ${author}`}</p>
         </div>
         <div className="row"><div className="main tools">
@@ -48,8 +48,8 @@ export function BooksScreen() {
           <div className="scopes" role="group" aria-label="Order">{SORTS.map(([key, name]) =>
             <button key={key} aria-pressed={sort === key} onClick={() => set("sort", key === "recent" ? "" : key)}>{name}</button>)}</div>
         </div></div>
-        {error && <Failed what="The books" retry={retry} />}
-        {data && books?.length === 0 && <Message><p>No title has these words.</p><button className="link" onClick={() => set("q", "")}>Show all books</button></Message>}
+        {error ? <Failed what="The books" retry={retry} /> : !data && <Loading>Loading the books…</Loading>}
+        {data && books?.length === 0 && <Message><p>No title has these words.</p><button className="link" onClick={() => set("q", "")}>Show all books &amp; notes</button></Message>}
         <ul className="lines">{books?.map((b) => {
           const { script, roman } = titles(b.title, b.name);
           const place = placeIn(read, b.id);

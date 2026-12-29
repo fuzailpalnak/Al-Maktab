@@ -25,7 +25,6 @@ export const paths = {
     if (cursor) p.set("cursor", cursor);
     return `/search?${p}`;
   },
-  file: (id: number) => `/v1/books/${id}/file`,
 };
 
 export const getSearch = (q: string, bookId: number | null, cursor?: string) =>

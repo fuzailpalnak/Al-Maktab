@@ -8,7 +8,7 @@ import { Button, Icon, IconButton, rowStyle, Star, T } from "./parts.tsx";
 import { SIZES, useColor, type Page } from "./theme.ts";
 
 export type Open = "who" | "page" | null;
-interface Lessons { notebooks: NotebookRow[]; /** The one being written in */ current: string | null; onNotebook: (id: string) => void; onProfessor: (name: string) => void }
+interface Lessons { notebooks: NotebookRow[]; /** The one being written in */ current: string | null; onNotebook: (id: string) => void; onProfessor: (name: string) => Promise<void> }
 interface Props {
   title: string; about: string; read: SharedValue<number>;
   open: Open; onOpen: (open: Open) => void; onContents?: () => void;
@@ -41,7 +41,7 @@ export function ReaderTop({ title, about, read, open, onOpen, onContents, lesson
         {onContents && <IconButton icon="list" label="Contents" fill="transparent" tone={color.soft} onPress={onContents} />}
       </View>
       {who && lessons && <Animated.View entering={FadeIn.duration(220)} style={{ paddingHorizontal: 20, paddingBottom: 20 }}>
-        <T as="smallStrong" tone={color.soft} style={{ paddingVertical: 8 }}>{lessons.notebooks.length ? "Take notes with" : "Who is teaching you this book?"}</T>
+        <T as="smallStrong" tone={color.soft} style={{ paddingVertical: 8 }}>I am studying this book under</T>
         {lessons.notebooks.map((n) => (
           <Pressable key={n.id} accessibilityRole="button" accessibilityState={{ selected: n.id === lessons.current }} onPress={() => lessons.onNotebook(n.id)} style={{ ...rowStyle, borderBottomColor: color.line, gap: 12, minHeight: 64 }}>
             <Star size={38}>{initial(n.professor)}</Star>
@@ -49,7 +49,7 @@ export function ReaderTop({ title, about, read, open, onOpen, onContents, lesson
             {n.id === lessons.current && <Icon name="check" size={18} tone={color.accent} />}
           </Pressable>
         ))}
-        <View style={{ paddingTop: lessons.notebooks.length ? 16 : 4 }}><AskProfessor without={lessons.notebooks.map((n) => n.professor)} onChoose={lessons.onProfessor} /></View>
+        <View style={{ paddingTop: lessons.notebooks.length ? 16 : 4 }}><AskProfessor another={lessons.notebooks.length > 0} onChoose={lessons.onProfessor} /></View>
       </Animated.View>}
       {setting && <Animated.View entering={FadeIn.duration(220)} style={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 20, gap: 12 }}>
         <View style={line}>

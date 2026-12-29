@@ -5,6 +5,7 @@ import type { NotedText } from "../../src/data/store.ts";
 import { useStored } from "../../src/data/use.tsx";
 import type { Kind } from "../../src/study/model.ts";
 import { count, when } from "../../src/study/names.ts";
+import { Loading } from "../../src/ui/loading.tsx";
 import { Button, Icon, Rise, rowStyle, Slips, Star, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
 import { color, script } from "../../src/ui/theme.ts";
@@ -18,7 +19,7 @@ const KINDS: { kind: Kind | null; label: string; none: string }[] = [
 export default function Notes() {
   const [kind, setKind] = useState<Kind | null>(null);
   const texts = useStored((s) => s.notedTexts(), []);
-  if (!texts) return <Screen wash="pattern">{null}</Screen>;
+  if (!texts) return <Screen wash="pattern"><Loading /></Screen>;
   if (!texts.length) return <NoNotes />;
   return (
     <Screen wash="pattern">

@@ -31,11 +31,11 @@ export function useBackup(store: Store | undefined, sync: Sync | undefined): voi
   useEffect(() => {
     if (!store || !sync) return;
     let soon: ReturnType<typeof setTimeout> | undefined;
-    const go = () => { if (sync.state.session) void sync.run().then(() => fetchMissing(store)); };
+    const go = () => { if (sync.state.session) void sync.run().then(() => fetchMissing(store, sync)); };
     void sync.open().then(go);
     const changed = store.subscribe(() => {
       clearTimeout(soon);
-      soon = setTimeout(() => void sync.waiting().then((n) => { if (n) go(); else if (sync.state.session) void fetchMissing(store); }), 3000); // signing in brings notes whose books are not here
+      soon = setTimeout(() => void sync.waiting().then((n) => { if (n) go(); else if (sync.state.session) void fetchMissing(store, sync); }), 3000); // signing in brings notes whose books are not here
     });
     const state = AppState.addEventListener("change", (s) => { if (s === "active") go(); });
     const often = setInterval(go, 5 * 60_000);
@@ -53,8 +53,10 @@ export async function fetchPlaces(store: Store): Promise<void> {
   }
 }
 /** On a new phone the notes arrive first; the books they were written in follow. */
-async function fetchMissing(store: Store): Promise<void> {
-  for (const id of await store.missing()) {
-    try { await store.saveBook(await studyBook(id)); } catch { return; } // tried again at the next backup
-  }
+async function fetchMissing(store: Store, sync: Sync): Promise<void> {
+  if (sync.state.getting) return;
+  const ids = await store.missing();
+  try {
+    for (const [i, id] of ids.entries()) { sync.getting(ids.length - i); await store.saveBook(await studyBook(id)); }
+  } catch { /* tried again at the next backup */ } finally { sync.getting(0); }
 }

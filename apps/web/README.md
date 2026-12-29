@@ -17,7 +17,7 @@ docker compose up -d --build web # as deployed: http://localhost:3000
 | `/search?q=&book=` | Passages; `book` limits them to one book |
 | `/books`, `/books/:id` | All books; one book's contents |
 | `/books/:id/topics/:topic/:part` | Reading one topic, or a part of a long one; `#b12` leads to a block |
-| `/books/:id/:page` | A printed page: leads to the topic read there |
+| `/books/:id/:page` | A page by its number: leads to the topic read there |
 
 ## Design rules
 
@@ -45,10 +45,14 @@ Classical print: ink on paper, square corners, visible rules. The tokens are at 
 
 ## Good to know
 
+- The website is called مكتبة أبي زيد. The name stands in `src/components/frame.tsx`, `index.html` and `public/manifest.webmanifest`.
+- Every wait is shown: `Loading` for a screen or list, `Spinner` inside a button or line (`src/components/messages.tsx`).
+  Before the app itself has loaded, `index.html` shows the name with a spinner. A failure takes the spinner's place and offers to try again.
+- What stands before the first topic of a book (topic 0) has no heading, and is not given one.
 - The app calls `/v1` on its own address. Vite (`ALMAKTAB_WEB_API`) and nginx pass it on to the API.
 - The place in each book and the display settings stay in the browser (`localStorage`); there are no accounts.
 - The API says which sections are topics (`topics` of a book). A chapter that is only a title opens with its
-  first topic. A page whose text could not be read shows the printed page instead; pdf.js loads only then.
+  first topic. Where the text of a page could not be read, a line says so. The printed pages (PDF) are not shown anywhere.
 - `src/lib/passages.ts` (now in `packages/reading`) holds the rules that group blocks into passages and passages into parts. With both
   translations on, every block of a book is shown, except the page numbers printed at the foot of its pages; `test/passages.test.ts` covers the odd cases.
 - The reading themes (paper, sepia, night ink) apply only in the reader; `public/theme.js` sets them before the first paint.

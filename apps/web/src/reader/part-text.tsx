@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { paths, useGet } from "../api.ts";
 import { introduces, isVerse, layers, paragraphs, quiet, referencesFrom, searchable, withReferences, type Laid, type Layer, type Paragraph, type Shown, type Unit } from "../lib/passages.ts";
 import { topicPath } from "../lib/progress.ts";
+import { Spinner } from "../components/messages.tsx";
 import { TRANSLATIONS } from "../lib/settings.ts";
 import { count, pieces, withoutBullet, withoutHarakat } from "../lib/text.ts";
 import { noteLinks, useClicked, useLinked, useNarrow } from "./note-links.ts";
@@ -108,6 +109,7 @@ function Everywhere({ word, block, bookId, topic }: { word: string; block: numbe
   const remember = () => history.replaceState(history.state, "", `${topicPath(bookId, topic)}#b${block}`);
   return (
     <div className="everywhere" dir="rtl" role="status">
+      {!data && !error && <span dir="ltr" className="loading"><Spinner />Looking in all books…</span>}
       {data && <span dir="ltr">{data.totalIsMinimum && "More than "}{count(data.total, "passage")} in {count(data.books.length, "book")}</span>}
       {(error || (data && data.total > 0)) && <Link dir="ltr" className="link" to={`/search?q=${encodeURIComponent(word)}`} onClick={remember}>{error ? "Search for this word" : "See them all"}</Link>}
     </div>

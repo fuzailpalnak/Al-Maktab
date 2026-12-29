@@ -1,10 +1,9 @@
 import type { TocEntry } from "@almaktab/contracts";
-import { ExternalLink, FileText } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { paths, useBook } from "../api.ts";
+import { useBook } from "../api.ts";
 import { Sheet } from "../components/frame.tsx";
-import { Failed, isMissing, NotFound } from "../components/messages.tsx";
+import { Failed, isMissing, Loading, NotFound } from "../components/messages.tsx";
 import { InBookSearch } from "../components/search-field.tsx";
 import { placeIn, placePath, progress, topicPath } from "../lib/progress.ts";
 import { chapters, count, plainTitle, sectionAt, titleMatches, titles } from "../lib/text.ts";
@@ -17,8 +16,8 @@ export function BookScreen({ id }: { id: number }) {
   const place = placeIn(progress.use(), id);
   const [typed, setTyped] = useState("");
   if (isMissing(error)) return <NotFound what="This book" />;
-  const back = <div className="row back"><div className="main"><Link className="mono" to="/books">← All books</Link></div></div>;
-  if (!book) return <Sheet name="book" at="books">{back}{error && <Failed what="The book" retry={retry} />}</Sheet>;
+  const back = <div className="row back"><div className="main"><Link className="mono" to="/books">← All Books &amp; Notes</Link></div></div>;
+  if (!book) return <Sheet name="book" at="books">{back}{error ? <Failed what="The book" retry={retry} /> : <Loading>Loading the book…</Loading>}</Sheet>;
   const { script, roman } = titles(book.title, book.name);
   const here = place?.topic ?? (place ? sectionAt(book.toc, place.page)?.id : undefined);
   const first = topicPath(id, book.topics[0] ?? 0);
@@ -40,8 +39,6 @@ export function BookScreen({ id }: { id: number }) {
             <div><dt>Length</dt><dd>{count(book.pageCount, "page")}</dd></div>
             <div><dt>Reading time</dt><dd>{readingTime(book.pageCount)}</dd></div>
             <div><dt>Languages</dt><dd>Arabic, Urdu{book.toc.some((e) => e.title.roman) && ", Roman Urdu"}</dd></div>
-            {book.hasPdf && <div><dt>Original</dt><dd><a className="link" href={paths.file(id)} target="_blank" rel="noreferrer">
-              <FileText size={16} strokeWidth={1.5} aria-hidden="true" />Printed book (PDF)<ExternalLink size={16} strokeWidth={1.5} aria-hidden="true" /></a></dd></div>}
           </dl>
         </div>
         <div className="row inside"><div className="main"><InBookSearch bookId={id} typing={setTyped} slash /></div></div>

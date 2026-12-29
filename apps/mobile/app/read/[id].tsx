@@ -7,6 +7,7 @@ import { Study } from "../../src/reader/study.tsx";
 import { Write } from "../../src/reader/write.tsx";
 import { shownRows, type Note } from "../../src/study/model.ts";
 import { CoverOpens } from "../../src/ui/cover-opens.tsx";
+import { Loading } from "../../src/ui/loading.tsx";
 import { LightBar, Screen } from "../../src/ui/screen.tsx";
 import { color as day, nightPage, PAGE, Palette, type Page } from "../../src/ui/theme.ts";
 
@@ -23,7 +24,7 @@ export default function Reader() {
       {page?.night && <LightBar />}
       {book && start !== undefined && page && mine
         ? <Pages key={id} book={book} {...mine} study={!!params.study} notebook={params.notebook ?? null} start={params.at ?? (params.study ? null : start)} ask={!!params.ask} page={page} onPage={(p) => { void store.remember("page", p).then(() => store.changed()); }} />
-        : <Screen>{null}</Screen>}
+        : <Screen><Loading>Opening the book…</Loading></Screen>}
       {!!params.cover && <CoverOpens id={id} />}
     </Palette>
   );

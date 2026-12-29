@@ -3,6 +3,7 @@ import { Pressable, ScrollView } from "react-native";
 import { ROUND } from "../../src/data/store.ts";
 import { useStored } from "../../src/data/use.tsx";
 import { count, plainTitle } from "../../src/study/names.ts";
+import { Loading } from "../../src/ui/loading.tsx";
 import { Button, Icon, PointStar, Rise, rowStyle, Spine, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
 import { color } from "../../src/ui/theme.ts";
@@ -16,6 +17,7 @@ export default function ReviseTab() {
     <Screen wash="pattern">
       <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 72 }}>
         <T as="hero" accessibilityRole="header">Revise</T>
+        {!found && <Loading />}
         {found && <>
           <Rise style={{ alignItems: "center", paddingTop: 24 }}><PointStar size={184} lit={0} /></Rise>
           <T as="title" style={{ textAlign: "center", paddingTop: 24 }}>{all ? `${count(Math.min(all, ROUND), "text")} to revise` : "Nothing to revise yet"}</T>

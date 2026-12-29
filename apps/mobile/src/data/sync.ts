@@ -5,7 +5,7 @@ import { searchText, type Store } from "./store.ts";
 /** How the notes server is called; `status` on an error is what it answered. */
 export type Post = <T>(path: string, body: unknown, token?: string) => Promise<T>;
 export interface Vault { read(): Promise<Session | null>; write(session: Session | null): Promise<void> }
-export type SyncState = { session: Session | null; busy: boolean; /** Why the last try failed */ error: string; at: number | null };
+export type SyncState = { session: Session | null; busy: boolean; /** Why the last try failed */ error: string; at: number | null; /** Books being fetched for notes that came from the server */ getting: number };
 
 const BATCH = 200, BYTES = 1_500_000; // as SYNC_BATCH and SYNC_BYTES in the contracts, which are not loaded on the phone
 /** At most, an Arabic letter being two bytes and a few signs three. */
@@ -34,7 +34,7 @@ export class Sync {
   readonly #listeners = new Set<() => void>();
   #running: Promise<void> | null = null;
   #again = false;
-  state: SyncState = { session: null, busy: false, error: "", at: null };
+  state: SyncState = { session: null, busy: false, error: "", at: null, getting: 0 };
 
   constructor(store: Store, post: Post, vault: Vault) {
     this.#store = store;
@@ -43,6 +43,9 @@ export class Sync {
   }
   subscribe = (listener: () => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
   #set(next: Partial<SyncState>) { this.state = { ...this.state, ...next }; for (const l of this.#listeners) l(); }
+
+  /** So many books are still on their way. */
+  getting(books: number): void { if (books !== this.state.getting) this.#set({ getting: books }); }
 
   async open(): Promise<void> {
     this.#set({ session: await this.#vault.read(), at: await this.#store.recall<number>("synced") });

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { getSearch, paths, useGet } from "../api.ts";
 import { Named, Sheet } from "../components/frame.tsx";
-import { Failed, Message } from "../components/messages.tsx";
+import { Failed, Loading, Message, Spinner } from "../components/messages.tsx";
 import { SearchField } from "../components/search-field.tsx";
 import { topicPath } from "../lib/progress.ts";
 import { count, excerpt, phraseIn, plainTitle, splitReferences } from "../lib/text.ts";
@@ -26,7 +26,7 @@ export function ResultsScreen() {
     <Sheet name="results" at="search" title={q || "Search"}>
       <div className="row search"><div className="main"><SearchField key={q} value={q} autoFocus={!q} /></div></div>
       <main>
-        {error && <Failed what="The results" retry={retry} />}
+        {error ? <Failed what="The results" retry={retry} /> : q && !data && <Loading>Searching…</Loading>}
         {data && data.total === 0 && <Nothing q={q} />}
         {data && data.total > 0 && (
           <>
@@ -38,7 +38,7 @@ export function ResultsScreen() {
                   : books[0] && plainTitle(books[0].title, books[0].name)}
               </h1>
               {choosing && <ul>
-                <li><button aria-pressed={!bookId} onClick={() => choose(null)}>All books <span>{all.data?.total}</span></button></li>
+                <li><button aria-pressed={!bookId} onClick={() => choose(null)}>All Books &amp; Notes <span>{all.data?.total}</span></button></li>
                 {books.map((b) => <li key={b.id}><button aria-pressed={b.id === bookId} onClick={() => choose(b.id)}>{plainTitle(b.title, b.name)} <span>{b.hits}</span></button></li>)}
               </ul>}
             </div></div></div>
@@ -52,7 +52,7 @@ export function ResultsScreen() {
 
 const Nothing = ({ q }: { q: string }) => (
   <Message>{/\p{Script=Arabic}/u.test(q)
-    ? <p>{phraseIn(q) ? "No passage has exactly these words in this order. Try All books, which takes them in any order." : "No Arabic passage has all of these words. Try fewer words, or another form of the word."}</p>
+    ? <p>{phraseIn(q) ? "No passage has exactly these words in this order. Try All Books & Notes, which takes them in any order." : "No Arabic passage has all of these words. Try fewer words, or another form of the word."}</p>
     : <p>Search reads the Arabic text, so type in Arabic letters, for example <Link className="link" to="/search?q=الوقت" lang="ar">الوقت</Link>.</p>}
     <Link className="link" to={`/books?${new URLSearchParams({ q: phraseIn(q) ?? q })}`}>Look for it in the titles</Link>
   </Message>
@@ -82,7 +82,7 @@ function Hits({ q, bookId, first }: { q: string; bookId: number | null; first: S
       </ol>
       {cursor && <Message>
         {state === "failed" && <p>The next passages did not load.</p>}
-        <button className="link" disabled={state === "loading"} onClick={load}>{state === "loading" ? "Loading" : state === "failed" ? "Try again" : "More passages"}</button>
+        <button className="link" disabled={state === "loading"} aria-busy={state === "loading"} onClick={load}>{state === "loading" ? <><Spinner />Loading…</> : state === "failed" ? "Try again" : "More passages"}</button>
       </Message>}
     </>
   );

@@ -16,7 +16,7 @@ export function useSlash(field: RefObject<HTMLInputElement | null>) {
   }, [field]);
 }
 
-const SCOPES = [["all", "All books"], ["phrase", "Exact phrase"], ["titles", "Titles only"]] as const;
+const SCOPES = [["all", "All Books & Notes"], ["phrase", "Exact phrase"], ["titles", "Titles only"]] as const;
 type Scope = (typeof SCOPES)[number][0];
 
 /** Search in all books. The scopes: every word in any order; these words in this order; the names of the books. */

@@ -43,15 +43,15 @@ export default function Account() {
             <T as="strong">{session.email}</T>
             <T tone={color.soft}>{busy ? "Backing up…" : waiting ? `${count(waiting, "note")} waiting to be backed up.` : at ? `All your notes are backed up. Last time: ${day(at)}, ${new Date(at).toTimeString().slice(0, 5)}.` : "Not backed up yet."}</T>
             {!!error && <T tone={color.accent}>{error}</T>}
-            <Button look="main" big disabled={busy} onPress={() => void sync.run()}>Back up now</Button>
-            <Button disabled={working || busy} onPress={() => void attempt(() => sync.signOut())}>Sign out</Button>
+            <Button look="main" big busy={busy} onPress={() => void sync.run()}>{busy ? "Backing up…" : "Back up now"}</Button>
+            <Button disabled={busy && !working} busy={working && !deleting} onPress={() => void attempt(() => sync.signOut())}>{working && !deleting ? "Signing out…" : "Sign out"}</Button>
             <T as="small" tone={color.soft}>Signing out takes your notes off this phone. They come back when you sign in.</T>
             <View style={{ height: 24 }} />
             {deleting ? <>
               <T>This deletes your account and its backup for good. The notes on this phone stay. Enter your password to go on.</T>
               <T as="smallStrong">Password</T>
               {secret}
-              <Button look="main" disabled={password.length < 8 || working} onPress={() => void attempt(() => sync.deleteAccount(password))}>Delete my account</Button>
+              <Button look="main" disabled={password.length < 8} busy={working} onPress={() => void attempt(() => sync.deleteAccount(password))}>Delete my account</Button>
               <Button look="bare" onPress={() => { setDeleting(false); setPassword(""); }}>Keep it</Button>
             </> : <Button look="bare" style={{ alignSelf: "flex-start" }} onPress={() => setDeleting(true)}>Delete my account</Button>}
           </> : <>
@@ -61,7 +61,7 @@ export default function Account() {
             <TextInput style={[inputStyle, { marginTop: -8 }]} value={email} onChangeText={setEmail} accessibilityLabel="Email" keyboardType="email-address" autoCapitalize="none" autoComplete="email" autoCorrect={false} />
             <T as="smallStrong">Password, 8 characters or more</T>
             <View style={{ marginTop: -8 }}>{secret}</View>
-            <Button look="main" big disabled={!ready || working} onPress={enter}>{working ? "One moment…" : isNew ? "Create account" : "Sign in"}</Button>
+            <Button look="main" big disabled={!ready} busy={working} onPress={enter}>{working ? (isNew ? "Creating your account…" : "Getting your notes…") : isNew ? "Create account" : "Sign in"}</Button>
             <Button look="bare" onPress={() => { setNew(!isNew); setProblem(""); }}>{isNew ? "I already have an account" : "Create a new account"}</Button>
           </>}
           {!!problem && <T tone={color.accent} accessibilityLiveRegion="polite">{problem}</T>}

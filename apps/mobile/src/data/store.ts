@@ -159,9 +159,6 @@ export class Store {
   async notebook(id: string): Promise<Notebook | null> {
     return this.db.get<Notebook>("SELECT id, book_id AS bookId, professor, started_at AS startedAt FROM notebooks WHERE id = ? AND deleted = 0", id);
   }
-  async professors(): Promise<string[]> {
-    return (await this.db.all<{ professor: string }>("SELECT professor FROM notebooks WHERE deleted = 0 GROUP BY professor ORDER BY max(started_at) DESC LIMIT 12")).map((r) => r.professor);
-  }
   /** New notes with a professor. Notes begun with the same one and still empty are taken up instead. */
   async start(bookId: number, professor: string): Promise<string> {
     const empty = await this.db.get<{ id: string }>("SELECT id FROM notebooks b WHERE book_id = ? AND professor = ? AND deleted = 0 AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.notebook_id = b.id AND n.deleted = 0)", bookId, professor.trim());

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStored } from "../../src/data/use.tsx";
 import { breaksOf, historyOf, kindsOf, locate, marksOf, notesAt, type Note, type Row } from "../../src/study/model.ts";
 import { count, plainTitle, textName } from "../../src/study/names.ts";
+import { Loading } from "../../src/ui/loading.tsx";
 import { NoteRow, Undo } from "../../src/ui/note-row.tsx";
 import { Button, Header, Icon, Slips, Spine, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
@@ -22,7 +23,7 @@ export default function TextPage() {
     row: await s.textOf(key), notes: await s.notesOn(key), page: { ...PAGE, ...(await s.recall<Partial<Page>>("page")) },
     names: new Map((await s.shelf()).map((b) => [b.id, plainTitle(b.title, b.name)])),
   }), [key]);
-  return <Screen wash="plain">{found && <About key={key} target={key} {...found} />}</Screen>;
+  return <Screen wash="plain">{found ? <About key={key} target={key} {...found} /> : <Loading />}</Screen>;
 }
 
 function About({ target, row: fresh, notes, page, names }: { target: string; row: Row | null; notes: Note[]; page: Page; names: Map<number, string> }) {
@@ -69,7 +70,7 @@ function About({ target, row: fresh, notes, page, names }: { target: string; row
           <View key={g.quote || "whole"} style={{ marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: color.line }}>
             {g.quote ? <Text accessibilityRole="header" style={[script(lang, lang === "ar" ? 23 : 17), { color: color.accent, textAlign: "left", paddingLeft: 44 }]}>{g.quote}</Text>
               : <T as="smallStrong" tone={color.accent} accessibilityRole="header" style={{ paddingLeft: 44 }}>On the whole text</T>}
-            {g.notes.map((n) => <NoteRow key={n.id} note={n} onDeleted={setDeleted} book={{ id: n.bookId, name: nameOf(n.bookId) }} />)}
+            {g.notes.map((n) => <NoteRow key={n.id} note={n} onDeleted={setDeleted} book={nameOf(n.bookId)} />)}
           </View>
         ))}
       </ScrollView>

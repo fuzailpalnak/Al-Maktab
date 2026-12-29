@@ -45,7 +45,7 @@ export default function Welcome() {
         <View style={{ height: 124, paddingTop: 16 }} accessibilityLiveRegion="polite">
           {tried === null ? <Rise after={550}><T as="strong" tone={color.onAccent} style={{ textAlign: "center", paddingTop: 8 }}>Tap the marked word</T></Rise>
             : <Rise key={tried} style={{ marginLeft: 32, padding: 16, borderRadius: 20, backgroundColor: color.card, boxShadow: "0 16px 40px rgba(70,10,6,0.36)" }}>
-              <NoteLine {...LESSON_NOTE} body={tried === LESSON_WORD ? LESSON_NOTE.body : tried >= TEXT ? "Your note on this title, or on its whole section, would be here." : `Your note on ${bare(WORDS[tried]!)} would be here.`} />
+              <NoteLine {...LESSON_NOTE} body={tried === LESSON_WORD ? LESSON_NOTE.body : tried >= TEXT ? "Your note on this title, or on its whole section, would be here." : `Your note on ${bare(WORDS[tried]!)} would be here.`}><T as="small" tone={color.soft}>Under Ustadh Bilal, this week</T></NoteLine>
             </Rise>}
         </View>
       </View>

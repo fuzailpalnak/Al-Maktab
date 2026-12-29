@@ -4,16 +4,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSync } from "../../src/data/backup.tsx";
 import type { Resume, ShelfBook } from "../../src/data/store.ts";
 import { useStored } from "../../src/data/use.tsx";
-import { plainTitle, tally, withWhom } from "../../src/study/names.ts";
+import { count, plainTitle, tally, under } from "../../src/study/names.ts";
+import { Loading, StarSpinner, Working } from "../../src/ui/loading.tsx";
 import { Button, Cover, Fold, Icon, IconButton, OwnTitle, Pattern, Rise, Star, Surface, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
 import { color, coverOf, rubric } from "../../src/ui/theme.ts";
 
 /** The books someone is studying: the one to go on with on top, and one way to more. */
 export default function Shelf() {
-  const router = useRouter();
+  const router = useRouter(), { getting } = useSync();
   const found = useStored(async (s) => ({ books: await s.shelf(), next: await s.resume(), welcomed: await s.recall<boolean>("welcomed"), coming: (await s.missing()).length > 0 }), []);
-  if (!found) return <Screen wash="pattern">{null}</Screen>;
+  if (!found) return <Screen wash="pattern"><Loading /></Screen>;
   const { books, next, welcomed, coming } = found;
   if (!next) return welcomed || coming ? <NoBooks coming={coming} /> : <Redirect href="/welcome" />;
   const others: (ShelfBook | null)[] = [...books.filter((b) => b.id !== next.book.id), null]; // the last place is for a new one
@@ -25,6 +26,7 @@ export default function Shelf() {
           <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 16, paddingBottom: 20 }}>
             <T as="hero" style={{ flex: 1, paddingLeft: 4 }} accessibilityRole="header">My books</T><AccountButton />
           </View>
+          {getting > 0 && <View style={{ paddingLeft: 4, paddingBottom: 12, marginTop: -8 }}><Working>{`Getting ${count(getting, "more book")}…`}</Working></View>}
           <GoOn {...next} />
         </>}
         renderItem={({ item: b, index }) => (
@@ -75,7 +77,7 @@ function GoOn({ book: b, notebook, far }: Resume) {
       <Pressable accessibilityRole="button" accessibilityLabel={`Take notes in ${plainTitle(b.title, b.name)}`} onPress={write} style={{ paddingTop: 16, paddingBottom: 20, paddingLeft: 32, paddingRight: 24 }}>
         <OwnTitle title={b.title} name={b.name} size={30} />
         <T as="title" tone="#FFFFFF" style={{ paddingTop: 8 }} numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
-        <T as="small" tone="#FFFFFF" style={{ paddingTop: 4 }}>{notebook ? withWhom(notebook.professor) : "No notes yet"}</T>
+        <T as="small" tone="#FFFFFF" style={{ paddingTop: 4 }}>{notebook ? under(notebook.professor) : "No notes yet"}</T>
         {far > 0 && <View style={{ height: 4, borderRadius: 2, marginTop: 20, backgroundColor: "rgba(255,255,255,0.26)" }}><View style={{ height: 4, borderRadius: 2, width: `${Math.max(3, far * 100)}%`, backgroundColor: "#FFFFFF" }} /></View>}
       </Pressable>
       <View style={{ flexDirection: "row", gap: 8, paddingLeft: narrow ? 24 : 32, paddingRight: narrow ? 16 : 24, paddingBottom: 24 }}>
@@ -88,7 +90,7 @@ function GoOn({ book: b, notebook, far }: Resume) {
 
 /** Nothing here yet: one question and one button. */
 function NoBooks({ coming }: { coming: boolean }) {
-  const router = useRouter(), insets = useSafeAreaInsets();
+  const router = useRouter(), insets = useSafeAreaInsets(), { getting } = useSync();
   const beside = (turn: string, side: object) => <View style={{ position: "absolute", top: 24, width: 128, height: 184, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 14, borderBottomRightRadius: 14, overflow: "hidden", transform: [{ rotate: turn }], ...side }}><Surface tones={["#EFE6DF", "#E9DFD7", "#E3D8CF"]} /></View>;
   return (
     <Screen wash="pattern">
@@ -100,7 +102,7 @@ function NoBooks({ coming }: { coming: boolean }) {
           {beside("-9deg", { left: 0 })}{beside("9deg", { right: 0 })}
           <View style={{ position: "absolute", left: 62, top: 0, width: 148, height: 212, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, overflow: "hidden", alignItems: "center", justifyContent: "center", boxShadow: "0 24px 48px rgba(120,30,20,0.28)" }}>
             <Surface tones={rubric} glow /><Pattern opacity={0.3} size={[148, 212]} tile={42} /><Fold />
-            <Star size={64} fill={color.paper}><Icon name={coming ? "down" : "plus"} size={22} tone={color.accent} /></Star>
+            {getting > 0 ? <View style={{ padding: 16, borderRadius: 48, backgroundColor: color.paper }}><StarSpinner /></View> : <Star size={64} fill={color.paper}><Icon name={coming ? "down" : "plus"} size={22} tone={color.accent} /></Star>}
           </View>
         </Rise>
         <T as="hero" style={{ textAlign: "center" }} accessibilityRole="header">{coming ? "Your books are on their way" : "Which book are you studying?"}</T>

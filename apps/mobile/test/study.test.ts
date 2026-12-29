@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { breaksOf, byTarget, depthsOf, historyOf, kindsOf, locate, marksOf, notesAt, quoteOf, rowsOf, shownRows, stopsOf, subtitleOf, wordsOf, type Note } from "../src/study/model.ts";
-import { textName, titleOf, when } from "../src/study/names.ts";
+import { stamp, textName, titleOf, under, when } from "../src/study/names.ts";
 import { migrate } from "../src/data/sql.ts";
 import { book, freshStore, unit } from "./helpers.ts";
 
@@ -50,7 +50,6 @@ test("studying a book gathers every professor, and other books on the same text;
   const [ummatShelf, amalShelf] = await store.shelf();
   assert.deepEqual([amalShelf!.notes, amalShelf!.professors, amalShelf!.linked], [3, 2, 1]);
   assert.deepEqual([ummatShelf!.notes, ummatShelf!.linked], [1, 2]);
-  assert.deepEqual(await store.professors(), ["Professor Y", "Professor Z", "Professor X"]);
 });
 
 test("notes are found by Arabic without harakat and by their own words, and come back after deleting", async () => {
@@ -225,6 +224,8 @@ test("what a text is: a verse, a hadith, both, or a saying", () => {
 test("when a note was taken", () => {
   const now = new Date(2026, 11, 28, 9).getTime(), on = (y: number, m: number, d: number) => when(new Date(y, m - 1, d, 23).getTime(), now);
   assert.deepEqual([on(2026, 12, 28), on(2026, 12, 27), on(2026, 12, 12), on(2025, 5, 3)], ["Today", "Yesterday", "12 December", "May 2025"]);
+  assert.equal(stamp(new Date(2026, 11, 28, 23, 48).getTime(), "en-US").replace(/\s/g, " "), "Monday, 28 December 2026, 11:48 PM");
+  assert.deepEqual([under("Ustadh Bilal"), under("On my own")], ["Under Ustadh Bilal", "On my own"]);
 });
 
 test("a phone that had books before the notes were listed by text gets them listed", async () => {

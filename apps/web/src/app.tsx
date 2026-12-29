@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Route, Routes, useLocation, useNavigationType, useParams } from "react-router";
-import { NotFound } from "./components/messages.tsx";
+import { NotFound, Spinner } from "./components/messages.tsx";
 import { Wordmark } from "./components/frame.tsx";
 import { settings, themeOf } from "./lib/settings.ts";
 import { BookScreen } from "./screens/book.tsx";
@@ -29,7 +29,7 @@ export function App() {
         <Route path="/books" element={<BooksScreen />} />
         <Route path="/books/:id" element={<WithBook of={(id) => <BookScreen id={id} />} />} />
         <Route path="/books/:id/topics/:topic/:part?" element={<Reader />} />
-        <Route path="/books/:id/:page" element={<Printed />} />
+        <Route path="/books/:id/:page" element={<Page />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </>
@@ -50,7 +50,7 @@ function Reader() {
   return section !== null && number ? <WithBook of={(id) => <ReaderScreen key={`${id}/${section}`} id={id} section={section} part={number} />} /> : <NotFound />;
 }
 
-function Printed() {
+function Page() {
   const page = whole(useParams().page);
   return page ? <WithBook of={(id) => <PageScreen id={id} page={page} />} /> : <NotFound />;
 }
@@ -66,5 +66,5 @@ function Splash() {
     return () => { on = false; };
   }, [shown]);
   if (!shown) return null;
-  return <div className="splash" aria-hidden="true"><Wordmark /></div>;
+  return <div className="splash" aria-hidden="true"><Wordmark /><Spinner /></div>;
 }

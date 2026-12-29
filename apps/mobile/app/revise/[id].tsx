@@ -6,8 +6,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Store } from "../../src/data/store.ts";
 import { useStore } from "../../src/data/use.tsx";
 import { historyOf, rowsOf, targetOf, type Note, type Row } from "../../src/study/model.ts";
-import { count, month, nounOf, plainTitle, verseName } from "../../src/study/names.ts";
+import { count, nounOf, plainTitle, verseName } from "../../src/study/names.ts";
+import { Loading } from "../../src/ui/loading.tsx";
 import { NoteLine } from "../../src/ui/note-line.tsx";
+import { NoteMeta } from "../../src/ui/note-meta.tsx";
 import { Button, Icon, IconButton, Panel, PointStar, Rise, Rubric, Star, T } from "../../src/ui/parts.tsx";
 import { LightBar, Screen } from "../../src/ui/screen.tsx";
 import { color, script } from "../../src/ui/theme.ts";
@@ -30,7 +32,7 @@ export default function Revise() {
   const [cards, setCards] = useState<Card[]>(), [queue, setQueue] = useState<number[]>([]), [turn, setTurn] = useState(0), [shown, setShown] = useState(false);
   useEffect(() => { void deal(store, id === "all" ? null : Number(id)).then((all) => { setCards(all); setQueue([...all.keys()]); }); }, [store, id]);
   const leave = () => (router.canGoBack() ? router.back() : router.replace("/revise"));
-  if (!cards) return <Screen wash="plain">{null}</Screen>;
+  if (!cards) return <Screen wash="plain"><Loading>Choosing your texts…</Loading></Screen>;
   const card = cards[queue[0] ?? -1], known = cards.length - queue.length;
   if (!card) return cards.length ? <Done known={known} onDone={leave} /> : (
     <Screen wash="plain">
@@ -65,7 +67,7 @@ export default function Revise() {
             : historyOf(card.notes, row.words, null).flatMap((g) => g.notes.map((n, i) => ({ n, quote: i ? "" : g.quote, whole: !i && !g.quote }))).map(({ n, quote, whole }, i) => (
               <Rise key={n.id} after={Math.min(i, 5) * 70} style={{ paddingHorizontal: 4, paddingTop: 20 }}>
                 {whole && <T as="smallStrong" tone={color.accent} style={{ paddingLeft: 48 }}>{`On the whole ${nounOf(row.unit)}`}</T>}
-                <NoteLine who={n.professor} by={`${n.professor}, ${month(n.startedAt)}`} body={n.body} quote={quote} lang={lang} />
+                <NoteLine who={n.professor} body={n.body} quote={quote} lang={lang}><NoteMeta note={n} /></NoteLine>
               </Rise>
             ))}
           {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: 44 }} onPress={() => router.push(`/read/${card.bookId}?study=1&at=${encodeURIComponent(targetOf(row))}`)}>See it in the book</Button>}

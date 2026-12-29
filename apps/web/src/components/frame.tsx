@@ -4,10 +4,12 @@ import type { Title } from "@almaktab/contracts";
 import { useBooks } from "../api.ts";
 import { count, titles } from "../lib/text.ts";
 
-export const Wordmark = () => <span className="word" lang="ar" dir="rtl">المكتب</span>;
+/** The name of the website. It also stands in index.html and public/manifest.webmanifest. */
+const SITE = "مكتبة أبي زيد";
+export const Wordmark = () => <span className="word" lang="ar" dir="rtl">{SITE}</span>;
 
 export function useTitle(title?: string) {
-  useEffect(() => { document.title = title ? `${title} · Al-Maktab` : "Al-Maktab"; }, [title]);
+  useEffect(() => { document.title = title ? `${title} · ${SITE}` : SITE; }, [title]);
 }
 
 /** A title in one line, in Roman letters if the book gives them, set in the face of its script. */
@@ -25,11 +27,11 @@ export function Sheet({ name, at, title, children }: { name: string; at?: "searc
       <header className="masthead row">
         <nav aria-label="Main">
           <Link to="/" aria-current={at === "search" ? "page" : undefined}>Search</Link>
-          <Link to="/books" aria-current={at === "books" ? "page" : undefined}>Books</Link>
+          <Link to="/books" aria-current={at === "books" ? "page" : undefined}>Books &amp; Notes</Link>
         </nav>
         <div className="corpus">
-          <Link to="/" aria-label="Al-Maktab, home"><Wordmark /></Link>
-          {books && <span className="mono wide">{count(books.length, "volume")} · Urdu &amp; Arabic</span>}
+          <Link to="/" aria-label={`${SITE}, home`}><Wordmark /></Link>
+          {books && <span className="mono wide">{count(books.length, "volume")}</span>}
         </div>
       </header>
       <div className="body">{children}</div>
@@ -61,8 +63,8 @@ export function ReaderSheet({ title, where, children }: { title?: string; where?
   return (
     <div className="sheet reader">
       <header className={`strip${away ? " away" : ""}`}>
-        <nav aria-label="Where you are"><Link className="mono" to="/books">← Books</Link>{where}</nav>
-        <div className="read" ref={bar} aria-hidden="true" />
+        <nav aria-label="Where you are"><Link className="mono" to="/books">← Books &amp; Notes</Link>{where}</nav>
+        {title && <div className="read" ref={bar} aria-hidden="true" />}{/* nothing is read while the text is on its way */}
       </header>
       <div className="body">{children}</div>
     </div>

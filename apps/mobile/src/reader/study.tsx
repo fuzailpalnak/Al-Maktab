@@ -8,8 +8,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Last } from "../data/store.ts";
 import { useStore, useStored } from "../data/use.tsx";
 import { breaksOf, byTarget, historyOf, marksOf, stopsOf, targetOf, type Note, type Row } from "../study/model.ts";
-import { count, month, nounOf, plainTitle } from "../study/names.ts";
+import { count, nounOf, plainTitle } from "../study/names.ts";
 import { NoteLine } from "../ui/note-line.tsx";
+import { NoteMeta } from "../ui/note-meta.tsx";
 import { Button, Fade, IconButton, T } from "../ui/parts.tsx";
 import { ReaderTop, type Open } from "../ui/reader-top.tsx";
 import { Screen } from "../ui/screen.tsx";
@@ -84,7 +85,7 @@ function StudyRow({ row, index, above, notes, now, bookId, names, page, onOpen, 
           {historyOf(notes, row.words, null).flatMap((g) => g.notes.map((n, i) => (
             <View key={n.id} style={{ paddingTop: 16 }}>
               {!i && !g.quote && <T as="smallStrong" tone={color.accent} style={{ paddingLeft: 48 }}>{`On the whole ${nounOf(row.unit)}`}</T>}
-              <NoteLine who={n.professor} body={n.body} quote={i ? "" : g.quote} lang={row.lang} by={`${n.professor}, ${month(n.startedAt)}${n.bookId === bookId ? "" : `, in ${names?.get(n.bookId) ?? "another book"}`}`} />
+              <NoteLine who={n.professor} body={n.body} quote={i ? "" : g.quote} lang={row.lang}><NoteMeta note={n} book={n.bookId === bookId ? undefined : names?.get(n.bookId) ?? "Another book"} /></NoteLine>
             </View>
           )))}
         </Animated.View>

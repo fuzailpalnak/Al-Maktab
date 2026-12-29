@@ -16,7 +16,7 @@ export function Translations(there: Shown) {
       onClick={() => settings.set({ [key]: !s[key] })}>{name}</button>)}</div>;
 }
 
-export function Display({ children }: { children?: ReactNode }) {
+export function Display() {
   const s = settings.use();
   const theme = themeOf(s.theme);
   const size = (by: number) => settings.set({ size: Math.round(Math.min(1.6, Math.max(0.7, s.size + by)) * 10) / 10 });
@@ -31,7 +31,6 @@ export function Display({ children }: { children?: ReactNode }) {
       <div className="setting"><span>Line spacing</span><div className="segments" role="group" aria-label="Line spacing">{["Close", "Normal", "Open"].map((name, i) =>
         <button key={name} aria-pressed={s.leading === i} onClick={() => settings.set({ leading: i })}>{name}</button>)}</div></div>
       <Toggle on={s.harakat} onClick={() => settings.set({ harakat: !s.harakat })}>Harakat</Toggle>
-      {children}
     </>
   );
 }
@@ -59,7 +58,7 @@ export function PageJump({ now, last, go }: { now: number; last: number; go: (pa
   };
   return (
     <form className="jump mono" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <label>Printed page <input inputMode="numeric" autoComplete="off" maxLength={5} value={typed ?? now}
+      <label>Page <input inputMode="numeric" autoComplete="off" maxLength={5} value={typed ?? now}
         onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value.replace(/\D/g, ""))} onBlur={() => setTyped(null)} /></label>
       of {last}
     </form>

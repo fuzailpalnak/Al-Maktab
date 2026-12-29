@@ -1,25 +1,20 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { TextInput, View } from "react-native";
-import { useStored } from "../data/use.tsx";
-import { ALONE } from "../study/names.ts";
 import { Button, inputStyle } from "./parts.tsx";
 import { useColor } from "./theme.ts";
 
-/** Whose lesson it is: a name known already is one press, a new one is typed. */
-export function AskProfessor({ without = [], onChoose }: { /** Names that are offered elsewhere on the page */ without?: string[]; onChoose: (professor: string) => void }) {
-  const color = useColor(), known = useStored((s) => s.professors(), []), [name, setName] = useState("");
-  const names = known?.filter((p) => p !== ALONE && !without.includes(p)) ?? [], go = () => { if (name.trim()) onChoose(name); };
+/** Under whom a book is studied: a name to type, and nothing suggested. */
+export function AskProfessor({ another, focus, onChoose }: { /** There is one already */ another?: boolean; /** Open the keyboard at once */ focus?: boolean; onChoose: (professor: string) => Promise<void> }) {
+  const color = useColor(), [name, setName] = useState(""), [busy, setBusy] = useState(false);
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
+  // once it has come up: while it moves, the field that was typed in before keeps the keyboard
+  useEffect(() => { if (!focus) return; const t = setTimeout(() => field.current?.focus(), 350); return () => clearTimeout(t); }, [focus]);
+  const go = () => { if (!name.trim() || busy) return; setBusy(true); void onChoose(name).finally(() => setBusy(false)); };
   return (
-    <View style={{ gap: 12 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {names.map((p) => <Button key={p} look="tint" onPress={() => onChoose(p)}>{p}</Button>)}
-        {!without.includes(ALONE) && <Button onPress={() => onChoose(ALONE)}>{ALONE}</Button>}
-      </View>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <TextInput style={[inputStyle, { flex: 1, minWidth: 0, color: color.ink, backgroundColor: color.sunk }]} placeholder={names.length || without.length ? "Another professor" : "Professor's name"} placeholderTextColor={color.soft}
-          value={name} onChangeText={setName} accessibilityLabel="Professor's name" returnKeyType="go" onSubmitEditing={go} />
-        <Button look="main" big disabled={!name.trim()} onPress={go}>Start</Button>
-      </View>
+    <View style={{ flexDirection: "row", gap: 8 }}>
+      <TextInput ref={field} style={[inputStyle, { flex: 1, minWidth: 0, color: color.ink, backgroundColor: color.sunk }]} placeholder={another ? "Someone else" : "Name of your teacher"} placeholderTextColor={color.soft}
+        value={name} onChangeText={setName} accessibilityLabel="I am studying this book under" autoCapitalize="words" autoCorrect={false} returnKeyType="go" onSubmitEditing={go} />
+      <Button look="main" big disabled={!name.trim()} busy={busy} onPress={go}>Start</Button>
     </View>
   );
 }

@@ -223,6 +223,7 @@ export const SyncNote = Type.Object({
   id: Id, rev: Rev, deleted: Type.Boolean(), updatedAt: Time,
   notebookId: Id, bookId: BookId, target: Type.String({ minLength: 1, maxLength: 200 }), from: Position, to: Position,
   quote: Type.String({ maxLength: 20_000 }), heading: Type.String({ maxLength: 1_000 }), body: Type.String({ maxLength: 100_000 }), createdAt: Time,
+  also: Type.Optional(Type.Array(Id, { maxItems: 100, description: "Notebooks of the other teachers it was learned under. An older app does not send it: what is known stays" })),
 });
 export type SyncNote = Static<typeof SyncNote>;
 

@@ -157,11 +157,11 @@ const lookOf = (look: Look, c: Colors) => ({
   main: { fill: "transparent", tone: color.onAccent }, quiet: { fill: c.button, tone: c.ink }, light: { fill: color.card, tone: color.ink },
   tint: { fill: c.accentTint, tone: c.accent }, bare: { fill: "transparent", tone: c.soft }, on: { fill: c.accent, tone: c.onChoice },
 })[look];
-export function Button({ children, onPress, look = "quiet", icon, after, big, disabled: off, busy, style, tone: own }: { /** Instead of the look's own */ tone?: string; children: string; onPress: () => void; look?: Look; icon?: IconName; /** After the words */ after?: IconName; big?: boolean; disabled?: boolean; /** What it began is not done yet */ busy?: boolean; style?: StyleProp<ViewStyle> }) {
+export function Button({ children, onPress, look = "quiet", icon, after, big, disabled: off, busy, style, tone: own, label }: { /** Read aloud instead of the words */ label?: string; /** Instead of the look's own */ tone?: string; children: string; onPress: () => void; look?: Look; icon?: IconName; /** After the words */ after?: IconName; big?: boolean; disabled?: boolean; /** What it began is not done yet */ busy?: boolean; style?: StyleProp<ViewStyle> }) {
   const c = useColor(), made = lookOf(look, c), disabled = off && !busy;
   const { fill, tone } = disabled ? { fill: c.line, tone: c.soft } : { fill: made.fill, tone: own ?? made.tone };
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!off || !!busy, busy: !!busy, ...(look === "on" && { selected: true }) }} disabled={!!off || !!busy} onPress={onPress}
+    <Pressable accessibilityRole="button" {...(label && { accessibilityLabel: label })} accessibilityState={{ disabled: !!off || !!busy, busy: !!busy, ...(look === "on" && { selected: true }) }} disabled={!!off || !!busy} onPress={onPress}
       style={({ pressed }) => [{ height: big ? 56 : 44, borderRadius: 28, paddingHorizontal: look === "bare" ? 8 : big ? 24 : 18, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", backgroundColor: fill, opacity: pressed ? 0.8 : 1, transform: [{ scale: pressed ? 0.97 : 1 }], ...(big && look === "main" && !disabled && { boxShadow: "0 10px 24px rgba(168,36,28,0.24)" }) }, style]}>
       {look === "main" && !disabled && <View style={[over, { borderRadius: 28, overflow: "hidden" }]}><Surface tones={press} down /></View>}
       {busy ? <ActivityIndicator size="small" color={tone} /> : icon && <View><Icon name={icon} size={16} tone={tone} /></View>}

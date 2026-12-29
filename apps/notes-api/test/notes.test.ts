@@ -41,7 +41,7 @@ async function phone(send: Post = post) {
   return { store: real, sync };
 }
 const write = async (p: Awaited<ReturnType<typeof phone>>, notebookId: string, body: string) =>
-  p.store.addNote({ notebookId, target: "t:1", from: 0, to: 0, quote: "نص", heading: "h", body });
+  p.store.addNote({ notebooks: [notebookId], target: "t:1", from: 0, to: 0, quote: "نص", heading: "h", body });
 const bodies = async (p: Awaited<ReturnType<typeof phone>>) => (await p.store.notesForBook(5)).map((n) => n.body).sort();
 
 test("notes written before signing in reach the second phone, and its changes come back", async () => {
@@ -107,6 +107,49 @@ test("an answer that gets lost does no harm, and a note edited meanwhile is not 
   const b = await phone();
   await b.sync.signIn(who, false);
   assert.deepEqual(await bodies(b), ["third"], "no copies were made of one person's own changes");
+});
+
+const under = async (p: Awaited<ReturnType<typeof phone>>) => (await p.store.notesIn(5)).map((n) => [n.body, ...n.teachers]);
+
+test("a note under several teachers reaches the other phone, and whom both phones added is kept", async () => {
+  const who = person(), a = await phone(), b = await phone();
+  const x = await a.store.start(5, "X"), id = await write(a, x, "one");
+  await a.sync.signIn(who, true); await b.sync.signIn(who, false);
+  const y = await a.store.start(5, "Y"), z = await b.store.start(5, "Z");
+  await a.store.setNotebooks(id, [x, y]); await b.store.setNotebooks(id, [x, z]);
+  await a.sync.run(); await b.sync.run(); await a.sync.run(); await b.sync.run();
+  assert.deepEqual(await under(a), [["one", "X", "Y", "Z"]]); assert.deepEqual(await under(b), [["one", "X", "Y", "Z"]], "one note, not two");
+  await a.store.setNotebooks(id, [y]);
+  await a.sync.run(); await b.sync.run();
+  assert.deepEqual(await under(b), [["one", "Y"]], "a changed teacher too");
+  assert.equal(await a.sync.waiting() + await b.sync.waiting(), 0);
+});
+
+test("an older app, and an older server, take no teacher away", async () => {
+  const who = person(), a = await phone(), x = await a.store.start(5, "X"), y = await a.store.start(5, "Y"), id = await write(a, x, "one");
+  await a.store.setNotebooks(id, [x, y]);
+  await a.sync.signIn(who, true);
+  const token = a.sync.state.session!.token, { also: _, ...note } = (await post<SyncReply>("/v1/sync", { since: 0, notebooks: [], notes: [] }, token)).notes[0]!;
+  await post("/v1/sync", { since: 0, notebooks: [], notes: [{ ...note, body: "edited in the older app", updatedAt: note.updatedAt + 1 }] }, token);
+  await a.sync.run();
+  assert.deepEqual(await under(a), [["edited in the older app", "X", "Y"]]);
+
+  let older = true;
+  const c = await phone(async (path, body, token) => {
+    if (!older || path !== "/v1/sync") return post(path, body, token);
+    const plain = (r: { notes: object[] }) => ({ ...r, notes: r.notes.map((n) => { const { also: _, ...rest } = n as { also?: string[] }; return rest; }) });
+    return plain(await post<SyncReply>(path, plain(body as SyncReply), token)) as never;
+  });
+  const p = await c.store.start(5, "P"), q = await c.store.start(5, "Q");
+  for (let i = 0; i < 210; i++) await c.store.setNotebooks(await write(c, p, `shared ${i}`), [p, q]);
+  await c.sync.signIn(person(), true);
+  assert.ok((await c.store.notesIn(5)).every((n) => n.teachers.length === 2));
+  assert.ok(await c.sync.waiting() >= 200, "said to be waiting, as they are");
+  older = false;
+  await c.sync.run();
+  assert.equal(await c.sync.waiting(), 0);
+  const reply = await post<SyncReply>("/v1/sync", { since: 0, notebooks: [], notes: [] }, c.sync.state.session!.token);
+  assert.ok(reply.notes.every((n) => n.also!.length === 1), "sent once the server can keep them");
 });
 
 test("more notes than one batch arrive whole", async () => {

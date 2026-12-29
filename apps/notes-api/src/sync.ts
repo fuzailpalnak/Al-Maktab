@@ -4,7 +4,7 @@ import type pg from "pg";
 
 const NOTEBOOK = `id, rev, deleted, updated_at AS "updatedAt", book_id AS "bookId", professor, started_at AS "startedAt"`;
 const NOTE = `id, rev, deleted, updated_at AS "updatedAt", notebook_id AS "notebookId", book_id AS "bookId", target,
-              word_from AS "from", word_to AS "to", quote, heading, body, created_at AS "createdAt"`;
+              word_from AS "from", word_to AS "to", quote, heading, body, created_at AS "createdAt", also`;
 
 /** The second version of a note gets an id made from what it says: sending it twice makes one copy, not two. */
 function copyId(note: SyncNote): string {
@@ -13,7 +13,10 @@ function copyId(note: SyncNote): string {
 }
 
 /** At most, an Arabic letter being two bytes and a few signs three. */
-const bytes = (r: SyncNotebook | SyncNote) => 600 + ("body" in r ? 3 * (r.quote.length + r.heading.length + r.body.length) : 0);
+const bytes = (r: SyncNotebook | SyncNote) => 600 + ("body" in r ? 3 * (r.quote.length + r.heading.length + r.body.length) + 40 * (r.also?.length ?? 0) : 0);
+
+/** Under whom both versions of a note were learned: whom two phones added are all kept. */
+const together = (old: SyncNote, n: SyncNote) => [...new Set([...(old.also ?? []), n.notebookId, ...(n.also ?? [])])].filter((id) => id !== old.notebookId);
 
 /**
  * Takes in what changed on a phone and answers with what it has not seen. A note changed on two phones
@@ -41,16 +44,22 @@ export async function sync(db: pg.Pool, userId: string, request: SyncRequest): P
 
     if (request.notes.length) {
       const write = (n: SyncNote) => client.query(`
-        INSERT INTO notes (user_id, id, rev, deleted, updated_at, notebook_id, book_id, target, word_from, word_to, quote, heading, body, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-        ON CONFLICT (user_id, id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, updated_at = excluded.updated_at, body = excluded.body`,
-      [userId, n.id, ++rev, n.deleted, n.updatedAt, n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, n.createdAt]);
+        INSERT INTO notes (user_id, id, rev, deleted, updated_at, notebook_id, book_id, target, word_from, word_to, quote, heading, body, created_at, also)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        ON CONFLICT (user_id, id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, updated_at = excluded.updated_at, body = excluded.body,
+          notebook_id = excluded.notebook_id, also = excluded.also`,
+      [userId, n.id, ++rev, n.deleted, n.updatedAt, n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, n.createdAt, n.also ?? []]);
       const known = new Map((await client.query<SyncNote>(`SELECT ${NOTE} FROM notes WHERE user_id = $1 AND id = ANY($2)`,
         [userId, request.notes.flatMap((n) => [n.id, copyId(n)])])).rows.map((r) => [r.id, r]));
-      for (const n of request.notes) {
-        const old = known.get(n.id);
+      for (const sent of request.notes) {
+        const old = known.get(sent.id), n = { ...sent, also: sent.also ?? old?.also ?? [] };
         const unseen = old && old.rev > n.rev; // changed elsewhere since this phone last looked
-        if (unseen && (n.deleted || (!old.deleted && old.body === n.body))) continue;
+        if (unseen && n.deleted) continue;
+        if (unseen && !old.deleted && old.body === n.body) {
+          const also = together(old, n);
+          if (also.length > old.also!.length) await write({ ...old, also, updatedAt: Math.max(old.updatedAt, n.updatedAt) });
+          continue;
+        }
         if (unseen && !old.deleted) {
           const id = copyId(n);
           if (!known.has(id)) await write({ ...n, id });

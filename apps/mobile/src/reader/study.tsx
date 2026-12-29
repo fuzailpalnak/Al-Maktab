@@ -21,11 +21,12 @@ import { RowView } from "./row-view.tsx";
 
 const NONE: Note[] = [];
 
-interface Props { book: StudyBook; rows: Row[]; /** On its texts, from every book */ notes: Note[]; start: string | null; page: Page; onPage: (page: Page) => void }
+interface Props { book: StudyBook; rows: Row[]; /** On its texts, from every book */ notes: Note[]; /** Only what this teacher taught */ only: string | null; start: string | null; page: Page; onPage: (page: Page) => void }
 /** The book with its notes, only to be read: one text after the other, its notes right under it. */
-export function Study({ book, rows, notes, start, page, onPage }: Props) {
+export function Study({ book, rows, notes: all, only, start, page, onPage }: Props) {
   const color = useColor(), store = useStore(), router = useRouter(), insets = useSafeAreaInsets();
   const names = useStored(async (s) => new Map((await s.shelf()).map((b) => [b.id, plainTitle(b.title, b.name)])), []);
+  const notes = useMemo(() => (only ? all.filter((n) => n.teachers.includes(only)) : all), [all, only]), several = useMemo(() => new Set(all.flatMap((n) => n.teachers)).size > 1, [all]);
   const on = useMemo(() => byTarget(notes), [notes]), stops = useMemo(() => stopsOf(rows, on), [rows, on]);
   // opened at a text without notes, or at none: the first that has some
   const [current, setCurrent] = useState(() => { const at = rows.findIndex((r) => r.key === start || targetOf(r) === start); return at >= 0 && on.has(targetOf(rows[at]!)) ? at : stops[0] ?? -1; });
@@ -36,7 +37,7 @@ export function Study({ book, rows, notes, start, page, onPage }: Props) {
   useEffect(() => { if (target) void store.remember(`study:${book.id}`, target); }, [store, book.id, target]);
   useEffect(() => {
     // this is the book in hand now; where its lessons stopped stays as it was
-    void store.recall<Last>("last").then((l) => (l?.bookId === book.id ? undefined : store.remember("last", { bookId: book.id, notebookId: null } satisfies Last)));
+    void store.recall<Last>("last").then((l) => (l?.bookId === book.id ? undefined : store.remember("last", { bookId: book.id } satisfies Last)));
     return () => store.changed();
   }, [store, book.id]);
   const open = useCallback((index: number) => { setTop(null); setCurrent(index); void goWithTitle(index, 80); }, [goWithTitle]);
@@ -45,7 +46,7 @@ export function Study({ book, rows, notes, start, page, onPage }: Props) {
 
   return (
     <Screen>
-      <ReaderTop title={plainTitle(book.title, book.name)} about="Study" read={read} open={top} onOpen={setTop} page={page} onPage={onPage} />
+      <ReaderTop title={plainTitle(book.title, book.name)} about={only ? `Study, only ${only}` : several ? "Study, all teachers" : "Study"} read={read} open={top} onOpen={setTop} page={page} onPage={onPage} />
       <View style={{ flex: 1 }}>
         <FlashList {...props} extraData={{ on, current, page, color, names }}
           renderItem={({ item, index }) => <StudyRow row={item} index={index} above={rows[index - 1]} notes={on.get(targetOf(item)) ?? NONE} now={index === current} bookId={book.id} names={names} page={page} onOpen={open} onReveal={reveal} />} />
@@ -84,8 +85,8 @@ function StudyRow({ row, index, above, notes, now, bookId, names, page, onOpen, 
         <Animated.View entering={FadeInDown.duration(320)} style={{ marginTop: 8, borderRadius: 24, paddingHorizontal: 16, paddingBottom: 16, backgroundColor: color.card, boxShadow: "0 8px 28px rgba(90,40,24,0.12)" }}>
           {historyOf(notes, row.words, null).flatMap((g) => g.notes.map((n, i) => (
             <View key={n.id} style={{ paddingTop: 16 }}>
-              {!i && !g.quote && <T as="smallStrong" tone={color.accent} style={{ paddingLeft: 48 }}>{`On the whole ${nounOf(row.unit)}`}</T>}
-              <NoteLine who={n.professor} body={n.body} quote={i ? "" : g.quote} lang={row.lang}><NoteMeta note={n} book={n.bookId === bookId ? undefined : names?.get(n.bookId) ?? "Another book"} /></NoteLine>
+              {!i && !g.quote && <T as="smallStrong" tone={color.accent}>{`On the whole ${nounOf(row.unit)}`}</T>}
+              <NoteLine body={n.body} quote={i ? "" : g.quote} lang={row.lang}><NoteMeta note={n} book={n.bookId === bookId ? undefined : names?.get(n.bookId) ?? "Another book"} /></NoteLine>
             </View>
           )))}
         </Animated.View>

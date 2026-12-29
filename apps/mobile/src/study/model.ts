@@ -3,12 +3,13 @@ import type { StudyBook, StudySection, StudyUnit } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
 import { sectionTitle, titleOf } from "./names.ts";
 
-/** All the notes on one book taken with one professor. */
-export interface Notebook { id: string; bookId: number; professor: string; startedAt: number }
+/** Someone a book is studied under. */
+export interface Teacher { /** The notebook new notes go in */ id: string; /** All notebooks under this name: older apps began several */ ids: string[]; name: string; notes: number; /** The last lesson */ at: number }
 
 export interface Note {
   id: string;
-  notebookId: string;
+  /** The notebooks it stands in, one of each teacher, the first being the one it was begun in. */
+  notebooks: string[];
   /** The book it was written in; its text may stand in others too. */
   bookId: number;
   /** Key of the text or section, permanent across extractions and shared between books (t:…). */
@@ -22,8 +23,8 @@ export interface Note {
   heading: string;
   body: string;
   createdAt: number;
-  professor: string;
-  startedAt: number;
+  /** The names on those notebooks, each once. */
+  teachers: string[];
 }
 
 export interface Range { from: number; to: number }
@@ -81,6 +82,10 @@ export function breaksOf(notes: Note[], words: string[]): boolean[] {
   const places = notes.map((n) => locate(n, words)).filter((r) => r !== null);
   return words.map((_, i) => places.some((r) => r.from === i || r.to === i - 1));
 }
+
+/** The notes on exactly these words, or on the whole text. */
+export const notesOnly = (notes: Note[], words: string[], range: Range | null): Note[] =>
+  notes.filter((n) => { const at = locate(n, words); return at?.from === range?.from && at?.to === range?.to; });
 
 /** The notes on a word, the closest first: one on the word itself before one on the sentence around it. */
 export function notesAt(notes: Note[], words: string[], word: number): Note[] {

@@ -8,6 +8,7 @@ import { LESSON, LESSON_NOTE, LESSON_TITLE, LESSON_WORD } from "../src/study/les
 import { bare, wordsOf, wordsOfLine } from "../src/study/model.ts";
 import { NoteLine } from "../src/ui/note-line.tsx";
 import { Button, Rise, Rubric, Rule, T } from "../src/ui/parts.tsx";
+import { TeacherStars } from "../src/ui/teachers.tsx";
 import { LightBar, Screen } from "../src/ui/screen.tsx";
 import { color, script } from "../src/ui/theme.ts";
 
@@ -45,7 +46,7 @@ export default function Welcome() {
         <View style={{ height: 124, paddingTop: 16 }} accessibilityLiveRegion="polite">
           {tried === null ? <Rise after={550}><T as="strong" tone={color.onAccent} style={{ textAlign: "center", paddingTop: 8 }}>Tap the marked word</T></Rise>
             : <Rise key={tried} style={{ marginLeft: 32, padding: 16, borderRadius: 20, backgroundColor: color.card, boxShadow: "0 16px 40px rgba(70,10,6,0.36)" }}>
-              <NoteLine {...LESSON_NOTE} body={tried === LESSON_WORD ? LESSON_NOTE.body : tried >= TEXT ? "Your note on this title, or on its whole section, would be here." : `Your note on ${bare(WORDS[tried]!)} would be here.`}><T as="small" tone={color.soft}>Under Ustadh Bilal, this week</T></NoteLine>
+              <NoteLine body={tried === LESSON_WORD ? LESSON_NOTE.body : tried >= TEXT ? "Your note on this title, or on its whole section, would be here." : `Your note on ${bare(WORDS[tried]!)} would be here.`}><View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 6 }}><TeacherStars names={[LESSON_NOTE.who]} size={24} /><T as="small" tone={color.soft}>{`Under ${LESSON_NOTE.who}, this week`}</T></View></NoteLine>
             </Rise>}
         </View>
       </View>

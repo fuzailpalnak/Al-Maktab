@@ -39,10 +39,6 @@ export const headingOf = (title: ReturnType<typeof titleOf>, unit: StudyUnit | n
 export const nounOf = (unit: StudyUnit | null) => (!unit ? "section" : unit.verse ? "verse" : unit.lang === "ar" ? "text" : "paragraph");
 
 export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-/** What there is to study in a book, its own notes apart from those other books bring to the same texts. */
-export const tally = (notes: number, professors: number, linked: number) =>
-  notes ? `${count(notes, "note")}, ${count(professors, "professor")}${linked ? `, ${linked} more from other books` : ""}`
-    : linked ? `${count(linked, "note")} from other books` : "";
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 export const month = (at: number) => { const d = new Date(at); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 export const day = (at: number) => { const d = new Date(at); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
@@ -56,5 +52,17 @@ export function when(at: number, now = Date.now()): string {
 }
 /** Stands where a professor's name would, for someone who studies alone. */
 export const ALONE = "On my own";
-export const under = (professor: string) => (professor === ALONE ? ALONE : `Under ${professor}`);
+/** Two names in full; of more, the first and how many others. */
+export const namesOf = (teachers: string[]) => (teachers.length > 2 ? `${teachers[0]} and ${teachers.length - 1} others` : teachers.join(" and "));
+export const under = (teachers: string[]) => {
+  const others = teachers.filter((t) => t !== ALONE), alone = others.length < teachers.length;
+  return !others.length ? ALONE : `Under ${namesOf(others)}${alone ? ", and on my own" : ""}`;
+};
+/** Names are the same however they were typed. */
+export const sameName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+/** The day of a lesson; the year only when it is another one. */
+export const dayOf = (at: number, now = Date.now()) => {
+  const d = new Date(at), days = when(at, now);
+  return days === "Today" || days === "Yesterday" ? days.toLowerCase() : d.getFullYear() === new Date(now).getFullYear() ? `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}` : day(at);
+};
 export const initial = (professor: string) => professor === ALONE ? "Me" : [...(professor.trim().split(/\s+/).at(-1) ?? "")][0]?.toUpperCase() ?? "?";

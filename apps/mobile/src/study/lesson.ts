@@ -8,4 +8,4 @@ export const LESSON: StudyUnit = {
 /** The section it stands in: words of a title are tapped like those of a text. */
 export const LESSON_TITLE = "اخلاصِ نیت";
 export const LESSON_WORD = 2;
-export const LESSON_NOTE = { who: "Bilal", body: "With بِ: deeds are tied to their intentions." };
+export const LESSON_NOTE = { who: "Ustadh Bilal", body: "With بِ: deeds are tied to their intentions." };

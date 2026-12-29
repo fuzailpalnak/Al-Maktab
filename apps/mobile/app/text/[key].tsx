@@ -68,8 +68,8 @@ function About({ target, row: fresh, notes, page, names }: { target: string; row
 
         {historyOf(shown, words, word).map((g) => (
           <View key={g.quote || "whole"} style={{ marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: color.line }}>
-            {g.quote ? <Text accessibilityRole="header" style={[script(lang, lang === "ar" ? 23 : 17), { color: color.accent, textAlign: "left", paddingLeft: 44 }]}>{g.quote}</Text>
-              : <T as="smallStrong" tone={color.accent} accessibilityRole="header" style={{ paddingLeft: 44 }}>On the whole text</T>}
+            {g.quote ? <Text accessibilityRole="header" style={[script(lang, lang === "ar" ? 23 : 17), { color: color.accent, textAlign: "left" }]}>{g.quote}</Text>
+              : <T as="smallStrong" tone={color.accent} accessibilityRole="header">On the whole text</T>}
             {g.notes.map((n) => <NoteRow key={n.id} note={n} onDeleted={setDeleted} book={nameOf(n.bookId)} />)}
           </View>
         ))}

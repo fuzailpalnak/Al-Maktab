@@ -1,18 +1,19 @@
 import type { Book, StudyBook, Title } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
-import { kindsOf, ownText, rowsOf, targetOf, type Kind, type Note, type Notebook, type Row } from "../study/model.ts";
-import { textName, titleOf } from "../study/names.ts";
+import { kindsOf, ownText, rowsOf, targetOf, type Kind, type Note, type Row, type Teacher } from "../study/model.ts";
+import { sameName, textName, titleOf } from "../study/names.ts";
 import type { Database, Sql, Value } from "./sql.ts";
 
-export interface ShelfBook extends Pick<Book, "id" | "title" | "name" | "author" | "edition"> { notes: number; professors: number; /** On the same texts, written in other books */ linked: number }
-export interface NotebookRow extends Notebook { notes: number }
-export interface NewNote extends Pick<Note, "notebookId" | "target" | "from" | "to" | "quote" | "heading" | "body"> {}
+export interface ShelfBook extends Pick<Book, "id" | "title" | "name" | "author" | "edition"> { notes: number; /** Those its notes are under */ teachers: string[]; /** On the same texts, written in other books */ linked: number }
+export interface NewNote extends Pick<Note, "notebooks" | "target" | "from" | "to" | "quote" | "heading" | "body"> {}
 /** What is being written, kept so that a phone call or a closed app loses nothing. */
-export interface Draft { target: string; row: string; from: number | null; to: number | null; editing: string | null; body: string }
+export interface Draft { target: string; row: string; from: number | null; to: number | null; editing: string | null; body: string; /** The notebooks, when they are not simply those of the lesson */ who?: string[] | null }
 
-/** Where the reader was left: the notebook, or null when studying, and how far into the book, 0 to 1. */
-export interface Last { bookId: number; notebookId: string | null; far?: number }
-export interface Resume { book: ShelfBook; notebook: Notebook | null; far: number }
+/** Where the reader was left, and how far into the book, 0 to 1. */
+export interface Last { bookId: number; far?: number }
+export interface Resume { book: ShelfBook; far: number }
+/** A lesson still goes on when the book was left for less than this, on the same day. */
+const PAUSE = 3 * 3_600_000;
 /** A text of a book found by its words; `row` is where the reader opens. */
 export interface Passage { bookId: number; row: string; no: string; lang: string; text: string }
 /** A text with notes, as it is listed: without its book open. */
@@ -26,16 +27,16 @@ export interface ToRevise { target: string; bookId: number }
 /** Texts in one round of revision: as many as the star has points. */
 export const ROUND = 8;
 
+const notebooksOf = (r: { notebook_id: string; also: string }) => [r.notebook_id, ...(r.also === "[]" ? [] : JSON.parse(r.also) as string[])];
 interface NoteRow {
   id: string; notebook_id: string; book_id: number; target: string; word_from: number | null; word_to: number | null;
-  quote: string; heading: string; body: string; created_at: number; professor: string; started_at: number;
+  quote: string; heading: string; body: string; created_at: number; also: string;
 }
-const toNote = (r: NoteRow): Note => ({
-  id: r.id, notebookId: r.notebook_id, bookId: r.book_id, target: r.target, from: r.word_from, to: r.word_to,
-  quote: r.quote, heading: r.heading, body: r.body, createdAt: r.created_at, professor: r.professor, startedAt: r.started_at,
+const toNote = (r: NoteRow, names: Map<string, string>): Note => ({
+  id: r.id, notebooks: notebooksOf(r), teachers: [...new Set(notebooksOf(r).flatMap((id) => names.get(id) ?? []))], bookId: r.book_id, target: r.target, from: r.word_from, to: r.word_to,
+  quote: r.quote, heading: r.heading, body: r.body, createdAt: r.created_at,
 });
-const NOTE = `SELECT n.id, n.notebook_id, n.book_id, n.target, n.word_from, n.word_to, n.quote, n.heading, n.body, n.created_at,
-                     b.professor, b.started_at
+const NOTE = `SELECT n.id, n.notebook_id, n.book_id, n.target, n.word_from, n.word_to, n.quote, n.heading, n.body, n.created_at, n.also
                 FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0`;
 export const searchText = (n: { body: string; quote: string; heading: string }) => fold(`${n.heading} ${n.quote} ${n.body}`);
 
@@ -62,14 +63,17 @@ export class Store {
   // --- books ---
 
   async shelf(): Promise<ShelfBook[]> {
-    const rows = await this.db.all<Omit<ShelfBook, "title"> & { title: string }>(`
+    const rows = await this.db.all<Omit<ShelfBook, "title" | "teachers"> & { title: string }>(`
       SELECT k.id, k.title, k.name, k.author, k.edition,
              (SELECT count(*) FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 WHERE b.book_id = k.id AND n.deleted = 0) AS notes,
-             (SELECT count(DISTINCT b.professor) FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 WHERE b.book_id = k.id AND n.deleted = 0) AS professors,
              (SELECT count(*) FROM book_texts t JOIN notes n ON n.target = t.key AND n.deleted = 0 AND n.book_id <> k.id
                 JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 WHERE t.book_id = k.id) AS linked
         FROM books k ORDER BY k.added_at DESC, k.id`);
-    return rows.map((r) => ({ ...r, title: JSON.parse(r.title) as Title }));
+    const names = await this.#names();
+    const with_ = await this.db.all<{ id: string; bookId: number }>(`SELECT id, book_id AS bookId FROM notebooks b WHERE deleted = 0
+      AND (EXISTS (SELECT 1 FROM notes n WHERE n.notebook_id = b.id AND n.deleted = 0)
+        OR id IN (SELECT j.value FROM notes n, json_each(n.also) j WHERE n.also <> '[]' AND n.deleted = 0)) ORDER BY started_at, id`);
+    return rows.map((r) => ({ ...r, title: JSON.parse(r.title) as Title, teachers: [...new Set(with_.filter((b) => b.bookId === r.id).map((b) => names.get(b.id)!))] }));
   }
 
   async saveBook(book: StudyBook): Promise<void> {
@@ -139,54 +143,93 @@ export class Store {
     const books = await this.shelf(), last = await this.recall<Last>("last");
     const book = books.find((b) => b.id === last?.bookId) ?? books[0];
     if (!book) return null;
-    const notebooks = await this.notebooks(book.id);
-    const notebook = notebooks.find((n) => n.id === last?.notebookId) ?? notebooks[0] ?? null;
-    return { book, notebook, far: last?.bookId === book.id ? last.far ?? 0 : 0 };
+    return { book, far: last?.bookId === book.id ? last.far ?? 0 : 0 };
   }
   /** Books that notes were written in and that are not on this phone yet. */
   async missing(): Promise<number[]> {
     return (await this.db.all<{ id: number }>("SELECT DISTINCT book_id AS id FROM notebooks WHERE deleted = 0 AND book_id NOT IN (SELECT id FROM books)")).map((r) => r.id);
   }
 
-  // --- notebooks ---
+  // --- teachers ---
 
-  async notebooks(bookId: number): Promise<NotebookRow[]> {
-    return this.db.all<NotebookRow>(`
-      SELECT b.id, b.book_id AS bookId, b.professor, b.started_at AS startedAt,
-             (SELECT count(*) FROM notes n WHERE n.notebook_id = b.id AND n.deleted = 0) AS notes
-        FROM notebooks b WHERE b.book_id = ? AND b.deleted = 0 ORDER BY b.started_at DESC`, bookId);
+  /** What to call the owner of each notebook: the same name everywhere, as it was typed first. */
+  async #names(): Promise<Map<string, string>> {
+    const first = new Map<string, string>();
+    return new Map((await this.db.all<{ id: string; professor: string }>("SELECT id, professor FROM notebooks WHERE deleted = 0 ORDER BY started_at, id")).map(({ id, professor }) => {
+      const same = sameName(professor), name = first.get(same) ?? professor.trim();
+      first.set(same, name);
+      return [id, name];
+    }));
   }
-  async notebook(id: string): Promise<Notebook | null> {
-    return this.db.get<Notebook>("SELECT id, book_id AS bookId, professor, started_at AS startedAt FROM notebooks WHERE id = ? AND deleted = 0", id);
+  /** Everyone studied under, in any book, the first one first. */
+  async allTeachers(): Promise<string[]> { return [...new Set((await this.#names()).values())]; }
+  /** Those a book is studied under, the one of the last lesson first. */
+  async teachers(bookId: number): Promise<Teacher[]> {
+    const names = await this.#names(), lessons = await this.#lessons(bookId), all = new Map<string, Teacher>(), under = new Map<string, Set<string>>();
+    const books = await this.db.all<{ id: string; at: number }>("SELECT id, started_at AS at FROM notebooks WHERE book_id = ? AND deleted = 0 ORDER BY started_at DESC, id", bookId);
+    for (const { id, at } of books) {
+      const name = names.get(id)!, one = all.get(name) ?? { id, ids: [], name, notes: 0, at };
+      one.ids.push(id);
+      one.at = Math.max(one.at, lessons[id] ?? 0);
+      all.set(name, one);
+    }
+    for (const n of await this.db.all<{ id: string; notebook_id: string; also: string; created_at: number }>(`SELECT id, notebook_id, also, created_at FROM notes
+      WHERE deleted = 0 AND notebook_id IN (SELECT id FROM notebooks WHERE book_id = ? AND deleted = 0)`, bookId)) {
+      const [own, ...also] = notebooksOf(n).map((id) => names.get(id) ?? "");
+      for (const name of new Set([own!, ...also])) under.set(name, (under.get(name) ?? new Set()).add(n.id));
+      const first = all.get(own!); // a teacher who was added to a note later had no lesson on that day
+      if (first) first.at = Math.max(first.at, n.created_at);
+    }
+    return [...all.values()].map((t) => ({ ...t, notes: under.get(t.name)?.size ?? 0 })).sort((a, b) => b.at - a.at);
   }
-  /** New notes with a professor. Notes begun with the same one and still empty are taken up instead. */
-  async start(bookId: number, professor: string): Promise<string> {
-    const empty = await this.db.get<{ id: string }>("SELECT id FROM notebooks b WHERE book_id = ? AND professor = ? AND deleted = 0 AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.notebook_id = b.id AND n.deleted = 0)", bookId, professor.trim());
-    if (empty) return empty.id;
+  /** The notebook of a teacher in a book. Someone studied under before keeps the one there is. */
+  async start(bookId: number, name: string): Promise<string> {
+    const known = (await this.teachers(bookId)).find((t) => sameName(t.name) === sameName(name));
+    if (known) return known.id;
     const id = this.#newId(), now = this.#now();
-    await this.db.run("INSERT INTO notebooks (id, book_id, professor, started_at, updated_at) VALUES (?, ?, ?, ?, ?)", id, bookId, professor.trim(), now, now);
+    await this.db.run("INSERT INTO notebooks (id, book_id, professor, started_at, updated_at) VALUES (?, ?, ?, ?, ?)", id, bookId, name.trim().replace(/\s+/g, " "), now, now);
     this.changed();
     return id;
+  }
+
+  /** When this phone was last used in a lesson, by notebook. */
+  async #lessons(bookId: number): Promise<Record<string, number>> { return await this.recall<Record<string, number>>(`lessons:${bookId}`) ?? {}; }
+  /** The lesson under this teacher goes on now. */
+  async inLesson(bookId: number, notebookId: string): Promise<void> {
+    await this.remember(`lessons:${bookId}`, { ...await this.#lessons(bookId), [notebookId]: this.#now() });
+  }
+  /**
+   * Under whom the book opens for taking notes, or null when that has to be asked: there is nobody yet, or there are
+   * several and this is not the lesson that was left a moment ago. Yesterday's teacher is never taken for today's.
+   */
+  async lesson(bookId: number): Promise<string | null> {
+    const teachers = await this.teachers(bookId);
+    if (teachers.length < 2) return teachers[0]?.id ?? null;
+    const [id, at] = Object.entries(await this.#lessons(bookId)).sort((a, b) => b[1] - a[1])[0] ?? ["", 0], now = this.#now();
+    const goesOn = now - at < PAUSE && now >= at && new Date(now).toDateString() === new Date(at).toDateString();
+    return goesOn ? teachers.find((t) => t.ids.includes(id))?.id ?? null : null;
   }
 
   // --- notes ---
 
   /** Everything to study in a book: its own notes, and those written in other books on texts it prints too. */
   async notesForBook(bookId: number): Promise<Note[]> {
-    return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 AND (n.target IN (SELECT key FROM book_texts WHERE book_id = ?) OR n.book_id = ?) ORDER BY n.created_at`, bookId, bookId)).map(toNote);
+    return this.#notes(`AND (n.target IN (SELECT key FROM book_texts WHERE book_id = ?) OR n.book_id = ?) ORDER BY n.created_at`, bookId, bookId);
   }
-  /** Only what was written with one professor: nothing else is shown while writing. */
-  async notesIn(notebookId: string): Promise<Note[]> {
-    return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 AND n.notebook_id = ? ORDER BY n.created_at`, notebookId)).map(toNote);
+  /** What was written in this book, under every teacher: shown while taking notes. */
+  async notesIn(bookId: number): Promise<Note[]> { return this.#notes("AND n.book_id = ? ORDER BY n.created_at", bookId); }
+  async #notes(which: string, ...params: Value[]): Promise<Note[]> {
+    const names = await this.#names();
+    return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 ${which}`, ...params)).map((r) => toNote(r, names));
   }
   async search(typed: string, limit = 100): Promise<Note[]> {
     const words = fold(typed).split(" ").filter(Boolean);
     if (!words.length) return [];
-    return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 AND ${words.map(() => "instr(n.search, ?) > 0").join(" AND ")} ORDER BY n.created_at DESC LIMIT ?`, ...words, limit)).map(toNote);
+    return this.#notes(`AND ${words.map(() => "instr(n.search, ?) > 0").join(" AND ")} ORDER BY n.created_at DESC LIMIT ?`, ...words, limit);
   }
 
   async latest(limit = 20): Promise<Note[]> {
-    return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 ORDER BY n.created_at DESC LIMIT ?`, limit)).map(toNote);
+    return this.#notes(`ORDER BY n.created_at DESC LIMIT ?`, limit);
   }
 
   // --- all notes on one text ---
@@ -204,7 +247,7 @@ export class Store {
   }
   /** Every note on one text, whichever book it was written in. */
   async notesOn(target: string): Promise<Note[]> {
-    return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 AND n.target = ? ORDER BY n.created_at`, target)).map(toNote);
+    return this.#notes(`AND n.target = ? ORDER BY n.created_at`, target);
   }
   /** The text as the book prints it that most of its notes were written in; null when no book here has it. */
   async textOf(target: string): Promise<Row | null> {
@@ -214,11 +257,11 @@ export class Store {
     return book ? rowsOf(book).find((r) => targetOf(r) === target) ?? null : null;
   }
 
-  async addNote(note: NewNote): Promise<string> {
+  async addNote({ notebooks: [own, ...also], ...note }: NewNote): Promise<string> {
     const id = this.#newId(), now = this.#now();
-    await this.db.run(`INSERT INTO notes (id, notebook_id, book_id, target, word_from, word_to, quote, heading, body, search, created_at, updated_at)
-      SELECT ?, id, book_id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM notebooks WHERE id = ?`,
-    id, note.target, note.from, note.to, note.quote, note.heading, note.body, searchText(note), now, now, note.notebookId);
+    await this.db.run(`INSERT INTO notes (id, notebook_id, book_id, target, word_from, word_to, quote, heading, body, search, created_at, updated_at, also)
+      SELECT ?, id, book_id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM notebooks WHERE id = ?`,
+    id, note.target, note.from, note.to, note.quote, note.heading, note.body, searchText(note), now, now, JSON.stringify(also), own!);
     this.changed();
     return id;
   }
@@ -226,6 +269,12 @@ export class Store {
     const old = await this.db.get<{ quote: string; heading: string }>("SELECT quote, heading FROM notes WHERE id = ?", id);
     if (!old) return;
     await this.db.run("UPDATE notes SET body = ?, search = ?, updated_at = ?, dirty = 1 WHERE id = ?", body, searchText({ ...old, body }), this.#now(), id);
+    this.changed();
+  }
+  /** Under whom a note was learned, one notebook of each. When it was written stays as it was. */
+  async setNotebooks(id: string, [own, ...also]: string[]): Promise<void> {
+    if (!own) return;
+    await this.db.run("UPDATE notes SET notebook_id = ?, also = ?, updated_at = ?, dirty = 1 WHERE id = ?", own, JSON.stringify(also), this.#now(), id);
     this.changed();
   }
   /** Kept as a deleted row, so that it can be brought back and other phones hear of it. */

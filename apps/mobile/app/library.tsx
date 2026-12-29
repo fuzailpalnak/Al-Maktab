@@ -13,10 +13,11 @@ import { AskProfessor } from "../src/ui/ask-professor.tsx";
 import { Loading, StarSpinner } from "../src/ui/loading.tsx";
 import { Button, Header, Icon, IconButton, inputStyle, rowStyle, sheet, Spine, Star, T } from "../src/ui/parts.tsx";
 import { Screen } from "../src/ui/screen.tsx";
+import { useTakeNotes } from "../src/ui/take-notes.tsx";
 import { color } from "../src/ui/theme.ts";
 
 export default function Library() {
-  const store = useStore(), router = useRouter(), insets = useSafeAreaInsets();
+  const store = useStore(), router = useRouter(), takeNotes = useTakeNotes(), insets = useSafeAreaInsets();
   const mine = useStored((s) => s.shelf(), []);
   const [books, setBooks] = useState<Book[]>();
   const [error, setError] = useState<{ message: string; again: () => void }>();
@@ -75,7 +76,7 @@ export default function Library() {
               <T as="strong" numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
               <T as="small" tone={color.soft}>{[b.author, `${b.pageCount} pages`].filter(Boolean).join(", ")}</T>
             </View>
-            {have.has(b.id) ? <Button look="bare" icon="check" onPress={() => router.replace(`/read/${b.id}?ask=1&cover=1`)}>Open</Button>
+            {have.has(b.id) ? <Button look="bare" icon="check" onPress={() => takeNotes(b.id, { replace: true })}>Open</Button>
               : getting?.id === b.id ? <ActivityIndicator accessibilityLabel="Adding" color={color.accent} style={{ width: 64 }} />
                 : <Button look="tint" disabled={getting !== undefined} onPress={() => void add(b)}>Add</Button>}
           </View>

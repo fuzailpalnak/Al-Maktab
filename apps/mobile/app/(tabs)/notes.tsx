@@ -8,6 +8,7 @@ import { count, when } from "../../src/study/names.ts";
 import { Loading } from "../../src/ui/loading.tsx";
 import { Button, Icon, Rise, rowStyle, Slips, Star, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
+import { useTakeNotes } from "../../src/ui/take-notes.tsx";
 import { color, script } from "../../src/ui/theme.ts";
 
 const KINDS: { kind: Kind | null; label: string; none: string }[] = [
@@ -54,7 +55,7 @@ const TextRow = memo(function TextRow({ text: t }: { text: NotedText }) {
 
 /** Nothing here yet: what will come, and the way to the first note. */
 function NoNotes() {
-  const router = useRouter(), next = useStored((s) => s.resume(), []);
+  const takeNotes = useTakeNotes(), next = useStored((s) => s.resume(), []);
   return (
     <Screen wash="pattern">
       <T as="hero" accessibilityRole="header" style={{ paddingHorizontal: 24, paddingTop: 16 }}>Notes</T>
@@ -62,7 +63,7 @@ function NoNotes() {
         <Star size={96} fill={color.accent}><Icon name="note" size={36} tone={color.onAccent} /></Star>
         <T as="title" style={{ textAlign: "center", paddingTop: 28 }}>Your notes will meet here</T>
         <T tone={color.soft} style={{ textAlign: "center", paddingTop: 8, paddingBottom: 24 }}>Take a note on a verse, a hadith or a saying. When you meet that text again in another book, all its notes are here together.</T>
-        {next && <Button look="main" big style={{ alignSelf: "stretch" }} onPress={() => router.push(next.notebook ? `/read/${next.book.id}?notebook=${next.notebook.id}` : `/read/${next.book.id}?ask=1`)}>{next.notebook ? "Continue my notes" : "Start my notes"}</Button>}
+        {next && <Button look="main" big style={{ alignSelf: "stretch" }} onPress={() => takeNotes(next.book.id)}>Take notes</Button>}
       </Rise>
     </Screen>
   );

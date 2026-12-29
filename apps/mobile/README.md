@@ -24,9 +24,16 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   again in another book's printing.
 - **Two ways into a book**, chosen on its cover (`app/(tabs)/index.tsx`), never inside it: the pencil to take notes, the open book
   to study. Both show the book through `app/read/[id].tsx`; its address says how: `study` to study, `at` for a place, `notebook`
-  for the one to write in, `ask` to ask for the professor if there is none yet, `cover` for the opening cover.
-- **Taking notes** (`src/reader/write.tsx`) shows only the notes of one notebook: one book with one professor. The professor is
-  asked for when a book is added, and changed at the top.
+  for the teacher whose lesson it is, `only` to study one teacher, `cover` for the opening cover.
+- **Whose lesson it is** is asked before a book opens for notes. Every way in goes through `useTakeNotes` (`src/ui/take-notes.tsx`):
+  never push `/read/…` for taking notes yourself. `lesson` in the store says when not to ask: only one teacher, or left for less
+  than three hours on the same day. The reader asks again when the app comes back after that.
+- **Teachers.** A teacher of a book is a row in `notebooks` (older apps made several for one name: `Teacher.ids`). A note stands in
+  `notebook_id` and in those listed in `also`. A name with a small arrow can be tapped to change it or to add another
+  (`src/ui/choose-teacher.tsx`). "Also" while writing is for that one note; the next goes to the teacher of the lesson again.
+  Everyone has a colour, by the order they were first studied under (`src/ui/teachers.tsx`).
+- **Taking notes** (`src/reader/write.tsx`) marks the words that have notes, whoever taught them. A tap on one shows
+  what every teacher taught about it, over the field for more.
 - **Studying** (`src/reader/study.tsx`) only shows notes; nothing can be added or changed there. It begins with the list of all
   texts with notes (`app/study/[id].tsx`). The notes stand right under their text, those from other books too, and Next goes from
   text to text. Where it stopped is in `meta` (`study:…`), apart from the place of the lessons (`place:…`).
@@ -38,7 +45,7 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 - **Waiting** is shown by `src/ui/loading.tsx`: `Loading` for a screen (only after a moment, so that quick ones do not flicker),
   `Working` for a line, and `busy` on a `Button` for what it began, which also keeps it from being pressed twice.
 - **Under every note** (`src/ui/note-meta.tsx`): under whom it was learned, the day, date and time it was written, and its book.
-  These come from `created_at` and the notebook, so older notes have them too, and they are backed up.
+  These come from `created_at` and the notebooks, so older notes have them too, and they are backed up.
 - **Footnotes** have their number after the word they explain (`word` in the library's answer) and open right under the
   text. Books saved before the library knew the word are fetched again when the app starts (`fetchPlaces`).
 - **Notes** (`app/(tabs)/notes.tsx`) lists every text with notes once, however many books print it; `app/text/[key].tsx` shows
@@ -53,7 +60,9 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   then goes on from the place last read (`last`).
 - **The phone comes first.** Books and notes are in SQLite (`src/data/store.ts`) and every screen reads from there.
   Nothing needs internet but getting a book and backing up. What is being typed is kept too.
-- **Backup** (`src/data/sync.ts`) sends what changed and takes in what is new. A note changed on two phones is kept twice.
+- **Backup** (`src/data/sync.ts`) sends what changed and takes in what is new. A note changed on two phones is kept twice;
+  teachers added on two phones are put together. Update the notes server before the app: an older one does not keep `also`, and the
+  phone holds such notes back until it does.
 
 ## Layout
 

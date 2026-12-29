@@ -18,6 +18,8 @@ import { openStore } from "../src/data/open.ts";
 import type { Store } from "../src/data/store.ts";
 import { StoreContext } from "../src/data/use.tsx";
 import { T } from "../src/ui/parts.tsx";
+import { AsksTeacher } from "../src/ui/take-notes.tsx";
+import { Teachers } from "../src/ui/teachers.tsx";
 import { Splash } from "../src/ui/splash.tsx";
 import { color } from "../src/ui/theme.ts";
 
@@ -43,11 +45,13 @@ export default function Layout() {
           <StoreContext value={store}>
             <SyncContext value={sync}>
               <StatusBar style="dark" />
+              <Teachers><AsksTeacher>
               <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper }, animation: "slide_from_right" }}>
                 <Stack.Screen name="(tabs)" options={{ animation: "fade" }} />
                 <Stack.Screen name="welcome" options={{ animation: "fade" }} />
                 <Stack.Screen name="revise/[id]" options={{ animation: "slide_from_bottom" }} />
               </Stack>
+              </AsksTeacher></Teachers>
             </SyncContext>
           </StoreContext>
         </KeyboardProvider>

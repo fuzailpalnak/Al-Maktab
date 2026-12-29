@@ -83,6 +83,14 @@ const MIGRATIONS = [`
   ) WITHOUT ROWID;
   CREATE INDEX texts_book ON texts (book_id);
   DELETE FROM passages;                                        -- so that both are made for the books already here
+`, `
+  -- one note under several teachers: the ids of the notebooks it stands in besides its own, as a JSON list
+  ALTER TABLE notes ADD COLUMN also TEXT NOT NULL DEFAULT '[]';
+  CREATE INDEX notes_also ON notes (id) WHERE also <> '[]';
+  -- what is being written is kept by book now, with whom it is under
+  INSERT OR IGNORE INTO meta (key, value)
+    SELECT 'draft:b' || b.book_id, json_set(m.value, '$.who', json_array(b.id))
+      FROM meta m JOIN notebooks b ON m.key = 'draft:' || b.id ORDER BY b.started_at DESC;
 `];
 
 export async function migrate(db: Database): Promise<void> {

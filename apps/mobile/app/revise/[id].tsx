@@ -66,11 +66,11 @@ export default function Revise() {
           {!shown ? <T tone={color.soft} style={{ paddingHorizontal: 4, paddingTop: 24 }}>What did you learn about this? Say it to yourself, then check.</T>
             : historyOf(card.notes, row.words, null).flatMap((g) => g.notes.map((n, i) => ({ n, quote: i ? "" : g.quote, whole: !i && !g.quote }))).map(({ n, quote, whole }, i) => (
               <Rise key={n.id} after={Math.min(i, 5) * 70} style={{ paddingHorizontal: 4, paddingTop: 20 }}>
-                {whole && <T as="smallStrong" tone={color.accent} style={{ paddingLeft: 48 }}>{`On the whole ${nounOf(row.unit)}`}</T>}
-                <NoteLine who={n.professor} body={n.body} quote={quote} lang={lang}><NoteMeta note={n} /></NoteLine>
+                {whole && <T as="smallStrong" tone={color.accent}>{`On the whole ${nounOf(row.unit)}`}</T>}
+                <NoteLine body={n.body} quote={quote} lang={lang}><NoteMeta note={n} /></NoteLine>
               </Rise>
             ))}
-          {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: 44 }} onPress={() => router.push(`/read/${card.bookId}?study=1&at=${encodeURIComponent(targetOf(row))}`)}>See it in the book</Button>}
+          {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: -4 }} onPress={() => router.push(`/read/${card.bookId}?study=1&at=${encodeURIComponent(targetOf(row))}`)}>See it in the book</Button>}
         </Animated.View>
       </ScrollView>
       <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 20) }}>

@@ -33,6 +33,9 @@ export const rubric: Tones = ["#C03A2D", "#A8241C", "#74180F"];
 export const press: Tones = ["#B8332A", "#A8241C", "#9C1F18"];
 export const night: Tones = ["#332B26", "#1C1815", "#1C1815"];
 export const covers: Tones[] = [rubric, ["#34649C", "#1F4A80", "#122F55"], ["#77446F", "#5B2C54", "#3A1935"], ["#3F7465", "#2A5A4D", "#173A31"], ["#9A6A28", "#7A4C0E", "#4F2F05"], ["#66635B", "#4A4843", "#2E2C28"]];
+/** A colour for each teacher. The red is left out: it marks words and choices. By night they are lighter, as the letters on them are dark. */
+const TEACHERS = ["#5B2C54", "#2A5A4D", "#1F4A80", "#7A4C0E", "#4A4843"], TEACHERS_NIGHT = ["#CDA3C6", "#8FC4B2", "#9DBCE4", "#DDB377", "#BDB8AE"];
+export const teacherTones = (page: Colors) => (page.onInk === nightPage.onInk ? TEACHERS_NIGHT : TEACHERS);
 /** Neighbours in the library differ, and so do books six apart. */
 export const coverOf = (bookId: number) => covers[(bookId + Math.floor(bookId / covers.length)) % covers.length]!;
 

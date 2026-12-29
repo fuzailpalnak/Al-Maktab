@@ -9,22 +9,24 @@ export type SyncState = { session: Session | null; busy: boolean; /** Why the la
 
 const BATCH = 200, BYTES = 1_500_000; // as SYNC_BATCH and SYNC_BYTES in the contracts, which are not loaded on the phone
 /** At most, an Arabic letter being two bytes and a few signs three. */
-const bytes = (n: SyncNote) => 600 + 3 * (n.quote.length + n.heading.length + n.body.length);
+const bytes = (n: SyncNote) => 600 + 3 * (n.quote.length + n.heading.length + n.body.length) + 40 * (n.also?.length ?? 0);
 type Flags = { deleted: number; dirty: number };
 
 const notebooks = {
   table: "notebooks", columns: ["book_id", "professor", "started_at"],
   select: `SELECT id, rev, deleted, updated_at AS updatedAt, book_id AS bookId, professor, started_at AS startedAt, dirty FROM notebooks`,
+  read: (r: SyncNotebook) => r,
   values: (n: SyncNotebook) => [n.bookId, n.professor, n.startedAt],
   same: (a: SyncNotebook, b: SyncNotebook) => a.professor === b.professor && a.deleted === b.deleted,
 };
 const notes = {
-  table: "notes", columns: ["notebook_id", "book_id", "target", "word_from", "word_to", "quote", "heading", "body", "search", "created_at"],
-  select: `SELECT id, rev, deleted, updated_at AS updatedAt, notebook_id AS notebookId, book_id AS bookId, target, word_from AS "from", word_to AS "to", quote, heading, body, created_at AS createdAt, dirty FROM notes`,
-  values: (n: SyncNote) => [n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, searchText(n), n.createdAt],
-  same: (a: SyncNote, b: SyncNote) => a.body === b.body && a.deleted === b.deleted,
+  table: "notes", columns: ["notebook_id", "book_id", "target", "word_from", "word_to", "quote", "heading", "body", "search", "created_at", "also"],
+  select: `SELECT id, rev, deleted, updated_at AS updatedAt, notebook_id AS notebookId, book_id AS bookId, target, word_from AS "from", word_to AS "to", quote, heading, body, created_at AS createdAt, also, dirty FROM notes`,
+  read: (r: SyncNote) => ({ ...r, also: JSON.parse(r.also as unknown as string) as string[] }),
+  values: (n: SyncNote) => [n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, searchText(n), n.createdAt, JSON.stringify(n.also ?? [])],
+  same: (a: SyncNote, b: SyncNote) => a.body === b.body && a.deleted === b.deleted && a.notebookId === b.notebookId && String(a.also) === String(b.also),
 };
-type Kind<T> = { table: string; columns: string[]; select: string; values: (row: T) => (string | number | null)[]; same: (a: T, b: T) => boolean };
+type Kind<T> = { table: string; columns: string[]; select: string; read: (row: T) => T; values: (row: T) => (string | number | null)[]; same: (a: T, b: T) => boolean };
 
 /** Keeps this phone and the notes server the same. Everything works without it; it only follows. */
 export class Sync {
@@ -79,7 +81,7 @@ export class Sync {
   async #forget() {
     await this.#vault.write(null);
     await this.#store.db.transaction(async (sql) => {
-      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM meta WHERE key IN ('since', 'synced', 'last', 'searched') OR key LIKE 'draft:%'");
+      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM meta WHERE key IN ('since', 'synced', 'last', 'searched') OR key LIKE 'draft:%' OR key LIKE 'lessons:%'");
     });
     this.#set({ session: null, at: null, error: "" });
     this.#store.changed();
@@ -116,20 +118,28 @@ export class Sync {
       const { db } = this.#store, token = this.state.session!.token;
       const since = await this.#store.recall<number>("since") ?? 0;
       const read = async <T>(kind: Kind<T>) => (await db.all<T & Flags>(`${kind.select} WHERE dirty = 1 ORDER BY updated_at LIMIT ${BATCH}`))
-        .map(({ dirty: _, ...row }) => ({ ...row, deleted: !!row.deleted }) as unknown as T);
+        .map(({ dirty: _, ...row }) => kind.read({ ...row, deleted: !!row.deleted } as unknown as T));
       const waiting = await read(notes);
       let size = 0;
       const fitting = waiting.filter((n, i) => (size += bytes(n)) <= BYTES || i === 0);
       const body: SyncRequest = { since, notebooks: await read(notebooks), notes: fitting };
       const reply = await this.#post<SyncReply>("/v1/sync", body, token);
+      let old = 0;
       await db.transaction(async (sql) => {
         for (const n of reply.notebooks) await take(sql, notebooks, n, body.notebooks.find((x) => x.id === n.id));
         const sent = new Map(body.notes.map((n) => [n.id, n]));
-        for (const n of reply.notes) await take(sql, notes, n, sent.get(n.id));
+        for (const n of reply.notes) {
+          // a server from before notes could have several teachers loses them: this phone keeps its own, to send again
+          const mine = n.also ? null : sent.get(n.id);
+          if (mine && (mine.also?.length || mine.notebookId !== n.notebookId) && mine.body === n.body && mine.deleted === n.deleted) {
+            old++;
+            await sql.run("UPDATE notes SET rev = ? WHERE id = ?", n.rev, n.id);
+          } else await take(sql, notes, n, mine ?? sent.get(n.id));
+        }
         await this.#store.remember("since", reply.rev, sql);
       });
       if (reply.notebooks.length || reply.notes.length) this.#store.changed();
-      more = reply.more || waiting.length === BATCH || fitting.length < waiting.length || body.notebooks.length === BATCH;
+      more = reply.more || !old && (waiting.length === BATCH || fitting.length < waiting.length || body.notebooks.length === BATCH);
     }
   }
 }

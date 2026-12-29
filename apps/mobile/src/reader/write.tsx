@@ -2,20 +2,22 @@ import type { StudyBook } from "@almaktab/contracts";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { AppState, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import Animated, { FadeInDown, SlideInDown, useSharedValue, withTiming, ZoomIn } from "react-native-reanimated";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Draft, Last, NotebookRow } from "../data/store.ts";
+import type { Draft, Last } from "../data/store.ts";
 import { useStore, useStored } from "../data/use.tsx";
-import { byTarget, marksOf, notesAt, quoteOf, targetOf, type Note, type Range, type Row } from "../study/model.ts";
-import { count, headingOf, nounOf, plainTitle, under } from "../study/names.ts";
+import { byTarget, locate, marksOf, notesAt, notesOnly, quoteOf, targetOf, type Note, type Range, type Row, type Teacher } from "../study/model.ts";
+import { count, headingOf, namesOf, nounOf, plainTitle, under } from "../study/names.ts";
+import { ChooseTeacher } from "../ui/choose-teacher.tsx";
 import { Contents } from "../ui/contents.tsx";
 import { NoteMeta } from "../ui/note-meta.tsx";
 import { Undo } from "../ui/note-row.tsx";
-import { Button, Fade, IconButton, sheet, Star, T } from "../ui/parts.tsx";
+import { Button, Fade, Icon, IconButton, sheet, T } from "../ui/parts.tsx";
 import { ReaderTop, type Open } from "../ui/reader-top.tsx";
 import { Screen } from "../ui/screen.tsx";
+import { TeacherStars } from "../ui/teachers.tsx";
 import { script, type, useColor, type Page } from "../ui/theme.ts";
 import type { Look } from "../ui/unit-text.tsx";
 import { useBookList } from "./book-list.ts";
@@ -23,19 +25,21 @@ import { RowView } from "./row-view.tsx";
 
 const NONE: Note[] = [];
 
-/** What is chosen: a row of the book, and some of its words or all of it. */
-interface Chosen { row: number; words: Range | null }
+/** What is chosen: a row of the book, and some of its words or all of it. `tapped` is the noted word that brought its notes up. */
+interface Chosen { row: number; words: Range | null; tapped?: number }
+/** Whose teachers are being chosen: those of the lesson, of the note being written, or of one that is there. */
+type Pick = "lesson" | "new" | { note: string } | null;
 
 interface Props {
-  book: StudyBook; rows: Row[]; notebooks: NotebookRow[]; /** The one to write in, if not the latest */ notebook: string | null;
-  /** Key of a row or a text */ start: string | null; /** Ask whose lesson it is, if nobody was named yet */ ask: boolean; page: Page; onPage: (page: Page) => void;
+  book: StudyBook; rows: Row[]; teachers: Teacher[]; /** Of the one whose lesson it is */ notebook: string | null;
+  /** Key of a row or a text */ start: string | null; page: Page; onPage: (page: Page) => void;
 }
-/** The book in a lesson. Only the notes of the notebook that is open are shown, so that nothing from another time gets in the way. */
-export function Write({ book, rows, notebooks, notebook: given, start, ask, page, onPage }: Props) {
+/** The book in a lesson. The page shows only which words have notes; a tap on one shows what every teacher taught about it, and room for more. */
+export function Write({ book, rows, teachers, notebook: given, start, page, onPage }: Props) {
   const color = useColor(), store = useStore(), insets = useSafeAreaInsets(), { height } = useWindowDimensions();
-  const [opened, setOpened] = useState(given);
-  const notebookId = opened ?? notebooks[0]?.id ?? null, notebook = notebooks.find((n) => n.id === notebookId);
-  const notes = useStored((s) => (notebookId ? s.notesIn(notebookId) : Promise.resolve([])), [notebookId]) ?? NONE;
+  const [lesson, setLesson] = useState(given), teacher = teachers.find((t) => !!lesson && t.ids.includes(lesson));
+  const nameOf = (ids: string[]) => teachers.filter((t) => ids.some((id) => t.ids.includes(id))).map((t) => t.name);
+  const stored = useStored((s) => s.notesIn(book.id), [book.id]), notes = stored ?? NONE;
   const on = useMemo(() => byTarget(notes), [notes]);
   const field = useRef<ComponentRef<typeof TextInput>>(null), wanted = useRef(false);
   /** Opens the keyboard, now or as soon as the field is there: on a slow phone the writing bar comes later than this. */
@@ -43,19 +47,20 @@ export function Write({ book, rows, notebooks, notebook: given, start, ask, page
     wanted.current = true;
     setTimeout(() => { if (wanted.current && field.current) { wanted.current = false; field.current.focus(); } }, 60);
   }, []);
-  const fieldRef = useCallback((f: ComponentRef<typeof TextInput> | null) => { field.current = f; if (f && wanted.current) write(); }, [write]);
+  const fieldRef = useCallback((f: ComponentRef<typeof TextInput> | null) => { field.current = f; if (!f) setTyping(false); /* gone without a blur */ else if (wanted.current) write(); }, [write]);
 
   const [chosen, setChosen] = useState<Chosen | null>(null);
-  const [viewing, setViewing] = useState<{ ids: string[]; at: number } | null>(null); // a note of this notebook, open to read
+  const [own, setOwn] = useState<string[] | null>(null); // teachers of the note being written, when they are not simply the lesson's
+  const [pick, setPick] = useState<Pick>(given ? null : "lesson"), [typing, setTyping] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [body, setBody] = useState(""), [saving, setSaving] = useState(false), [failed, setFailed] = useState(false);
-  const [saved, setSaved] = useState<{ id: string; quote: string; lang: string } | null>(null);
+  const [saved, setSaved] = useState<{ id: string; names: string[] } | null>(null);
   const [deleted, setDeleted] = useState<string | null>(null);
-  const [contents, setContents] = useState(false), [top, setTop] = useState<Open>(ask && !notebooks.length ? "who" : null);
+  const [contents, setContents] = useState(false), [top, setTop] = useState<Open>(null);
   useEffect(() => { if (!saved && !deleted) return; const t = setTimeout(() => { setSaved(null); setDeleted(null); }, 7000); return () => clearTimeout(t); }, [saved, deleted]);
   const read = useSharedValue(0); // how far down the book, 0 to 1
-  const state = useRef({ notebookId, chosen, viewing, editing, on });
-  state.current = { notebookId, chosen, viewing, editing, on };
+  const state = useRef({ lesson, chosen, editing, on, body, teachers });
+  state.current = { lesson, chosen, editing, on, body, teachers };
 
   /** The place to come back to: the first row on the screen, and how far down the last one is. */
   const [section, setSection] = useState<Row["section"]>();
@@ -68,121 +73,151 @@ export function Write({ book, rows, notebooks, notebook: given, start, ask, page
   /** The books page goes on from here. */
   const here = section ?? rows[first]?.section;
   useEffect(() => {
-    const last: Last = { bookId: book.id, notebookId, far: here ? (book.sections.findIndex((s) => s.key === here.key) + 1) / book.sections.length : 0 };
+    const last: Last = { bookId: book.id, far: here ? (book.sections.findIndex((s) => s.key === here.key) + 1) / book.sections.length : 0 };
     void store.remember("last", last);
-  }, [store, book, notebookId, here]);
-  useEffect(() => () => store.changed(), [store]);
+  }, [store, book, here]);
+  // the lesson goes on while the book is open; back after hours, or the next day, it is asked again whose it is
+  useEffect(() => { if (lesson) void store.inLesson(book.id, lesson); }, [store, book.id, lesson, here]);
+  useEffect(() => {
+    const mark = async () => { const { lesson } = state.current; if (lesson) await store.inLesson(book.id, lesson); };
+    let away = false;
+    const app = AppState.addEventListener("change", (s) => {
+      if (s !== "active") { if (!away) { away = true; void mark(); } return; }
+      if (!away) return;
+      away = false;
+      void store.lesson(book.id).then((goesOn) => { if (!goesOn && state.current.teachers.length > 1 && !state.current.body.trim()) { setChosen(null); setEditing(null); setPick("lesson"); } else void mark(); });
+    });
+    return () => { app.remove(); void mark().finally(() => store.changed()); };
+  }, [store, book.id]);
 
   // --- what is being written outlives the screen ---
-  const draftKey = notebookId && `draft:${notebookId}`;
-  const restored = useRef<string | null>(null); // the draft that is on the screen
+  const draftKey = `draft:b${book.id}`;
+  const restored = useRef(false); // the draft is on the screen
+  /** Its teachers, if they are others than the one of this lesson. */
+  const whoOf = (d: Draft) => { const { teachers, lesson } = state.current, names = teachers.filter((t) => d.who?.some((id) => t.ids.includes(id))); return !names.length || (names.length === 1 && !!lesson && names[0]!.ids.includes(lesson)) ? null : d.who!; };
   useEffect(() => {
-    if (!draftKey || restored.current === draftKey) return;
+    if (restored.current) return;
     let live = true;
     void store.recall<Draft>(draftKey).then((d) => {
       if (!live) return;
-      restored.current = draftKey;
+      restored.current = true;
       const row = d ? rows.findIndex((r) => r.key === d.row && targetOf(r) === d.target) : -1;
       if (!d || row < 0) return;
-      if (state.current.chosen && !d.editing) { setBody((typed) => typed || d.body); return; } // a word chosen meanwhile stays, with what was typed
+      if (state.current.chosen && !d.editing) { setBody((typed) => typed || d.body); setOwn(whoOf(d)); return; } // a word chosen meanwhile stays, with what was typed
       setChosen({ row, words: d.from === null || d.to === null ? null : { from: d.from, to: d.to } });
       setBody(d.body);
       setEditing(d.editing);
+      setOwn(whoOf(d));
       void go(row, 150);
     });
     return () => { live = false; };
   }, [draftKey, rows, store, go]);
   const keep = useCallback(async () => {
-    if (!draftKey || restored.current !== draftKey) return;
+    if (!restored.current) return;
     const row = chosen && rows[chosen.row];
-    const draft: Draft | null = row && body.trim() ? { target: targetOf(row), row: row.key, from: chosen.words?.from ?? null, to: chosen.words?.to ?? null, editing, body } : null;
+    const draft: Draft | null = row && body.trim() ? { target: targetOf(row), row: row.key, from: chosen.words?.from ?? null, to: chosen.words?.to ?? null, editing, body, who: own ?? (lesson ? [lesson] : null) } : null;
     await store.remember(draftKey, draft);
-  }, [draftKey, chosen, body, editing, rows, store]);
+  }, [draftKey, chosen, body, editing, own, lesson, rows, store]);
   useEffect(() => { const timer = setTimeout(() => void keep(), 300); return () => clearTimeout(timer); }, [keep]);
 
-  /** Without a notebook the words wait until it is said whose lesson it is. */
-  const ready = useCallback(() => { if (state.current.notebookId) write(); else setTop("who"); }, [write]);
+  /** Without a teacher the words wait until it is said whose lesson it is. */
+  const ready = useCallback(() => { if (state.current.lesson) write(); else setPick("lesson"); }, [write]);
   /** A new place to write about. What is typed stays, unless it was a saved note opened for editing. */
   const choose = useCallback((next: Chosen) => {
     if (state.current.editing) setBody("");
-    setEditing(null); setViewing(null); setSaved(null); setTop(null); setChosen(next);
+    setEditing(null); setSaved(null); setTop(null); setPick(null); setChosen(next);
     ready();
   }, [ready]);
   const close = useCallback(() => {
     wanted.current = false;
     if (state.current.editing) setBody("");
-    setChosen(null); setViewing(null); setEditing(null); setSaved(null);
+    if (state.current.editing || !state.current.body.trim()) setOwn(null);
+    setChosen(null); setEditing(null); setSaved(null);
   }, []);
   const tap = useCallback((index: number, word: number) => {
     const s = state.current, row = rows[index]!, there = s.on.get(targetOf(row)) ?? NONE;
     setTop(null);
-    const own = notesAt(there, row.words, word), same = s.chosen?.row === index && s.chosen.words?.from === word && s.chosen.words.to === word;
-    if (own.length && !(same && s.viewing)) {
+    const [closest] = notesAt(there, row.words, word), now = s.chosen?.row === index ? s.chosen : null, only = now?.words?.from === word && now.words.to === word;
+    if (closest && now?.tapped !== word && !(only && now?.tapped === undefined)) {
+      // its notes come up to read; the keyboard waits until the field is tapped
+      wanted.current = false;
       if (s.editing) setBody("");
-      setEditing(null); setSaved(null);
-      setChosen({ row: index, words: { from: word, to: word } });
-      setViewing({ ids: own.map((n) => n.id), at: 0 });
-    } else choose({ row: index, words: same && !s.viewing ? null : { from: word, to: word } });
+      setEditing(null); setSaved(null); setPick(null);
+      setChosen({ row: index, words: locate(closest, row.words), tapped: word });
+    } else choose({ row: index, words: only ? null : { from: word, to: word } });
   }, [rows, choose]);
+  const see = useCallback((index: number) => { if (state.current.editing) setBody(""); wanted.current = false; setEditing(null); setSaved(null); setPick(null); setTop(null); setChosen({ row: index, words: null }); }, []);
   const slide = useCallback((index: number, words: Range, done: boolean) => {
-    if (!done) { if (state.current.editing) setBody(""); setEditing(null); setViewing(null); setSaved(null); setChosen({ row: index, words }); }
+    if (!done) { if (state.current.editing) setBody(""); setEditing(null); setSaved(null); setPick(null); setChosen({ row: index, words }); }
     else ready();
   }, [ready]);
 
-  /** Writing goes on with this one; on the words that were chosen, if they waited for it. */
-  const writeIn = async (id: string) => {
-    await keep();
-    setTop(null); setDeleted(null); setSaved(null); setViewing(null); setEditing(null);
-    if (id !== notebookId) setBody("");
-    if (notebookId) setChosen(null); else if (chosen) write();
-    setOpened(id);
-  };
-
-  const row = chosen ? rows[chosen.row]! : null, bar = !!row && !!notebookId;
-  const open = viewing && notes.find((n) => n.id === viewing.ids[viewing.at]);
+  const row = chosen ? rows[chosen.row]! : null, bar = !!row && !!lesson && !pick;
   const whole = !!chosen && (!chosen.words || (chosen.words.from === 0 && chosen.words.to === row!.words.length - 1));
+  const quote = row && !whole ? quoteOf(row.words, chosen!.words!) : "";
+  const there = row ? on.get(targetOf(row)) ?? NONE : NONE, edited = editing ? notes.find((n) => n.id === editing) : undefined;
+  /** What is noted here already, in the order it was written. */
+  const entries = !row || editing ? NONE : [...(chosen!.tapped !== undefined ? notesAt(there, row.words, chosen!.tapped) : notesOnly(there, row.words, whole ? null : chosen!.words))].sort((a, b) => a.createdAt - b.createdAt);
+  const who = edited?.notebooks ?? own ?? (lesson ? [lesson] : []);
+
+  // --- under whom ---
+  const picked = pick && typeof pick === "object" ? notes.find((n) => n.id === pick.note) : undefined;
+  const now = picked?.notebooks ?? (pick === "lesson" ? (lesson ? [lesson] : []) : who);
+  /** One name for the note being written is the teacher from now on; several are for this note only. */
+  const teach = async (ids: string[]) => {
+    if (picked) return store.setNotebooks(picked.id, ids);
+    if (ids.length > 1) return setOwn(ids);
+    if (pick !== "lesson") setOwn(null);
+    setLesson(ids[0]!);
+  };
+  const waited = !lesson, done = () => { setPick(null); if (waited && chosen) write(); };
+  const add = async (name: string) => {
+    const id = await store.start(book.id, name);
+    if (picked) { await teach([...new Set([...now, id])]); return; }
+    await teach([id]);
+    done();
+  };
   const save = async () => {
     const text = body.trim();
-    if (!text || !row || !notebookId || saving) return;
+    if (!text || !row || !lesson || saving) return;
     setSaving(true); setFailed(false);
-    try { await put(text, row, notebookId); } catch (e) { console.error(e); setFailed(true); } // what was typed stays
+    try { await put(text, row); } catch (e) { console.error(e); setFailed(true); } // what was typed stays
     setSaving(false);
   };
-  const put = async (text: string, row: Row, notebookId: string) => {
+  const put = async (text: string, row: Row) => {
     if (editing) {
       await store.editNote(editing, text);
-      setBody(""); setViewing({ ids: [editing], at: 0 }); setEditing(null);
+      setBody(""); setEditing(null);
       return;
     }
     const words = whole ? null : chosen!.words;
-    const id = await store.addNote({ notebookId, target: targetOf(row), from: words?.from ?? null, to: words?.to ?? null, quote: words ? quoteOf(row.words, words) : "", heading: headingOf(row.title, row.unit), body: text });
+    const id = await store.addNote({ notebooks: who, target: targetOf(row), from: words?.from ?? null, to: words?.to ?? null, quote: words ? quoteOf(row.words, words) : "", heading: headingOf(row.title, row.unit), body: text });
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined); // not every phone can
-    setBody(""); setChosen(null); setDeleted(null); setSaved({ id, quote: words ? quoteOf(row.words, words) : "", lang: row.lang });
+    setBody(""); setOwn(null); setChosen(null); setDeleted(null); setSaved({ id, names: nameOf(who) });
   };
 
-  const hint = !notebook?.notes && !saved && !deleted;
-  const activeSection = bar ? row.section.key : null;
+  const hint = !!stored && !notes.length && !saved && !deleted;
+  const activeSection = bar && row ? row.section.key : null;
 
   if (contents) return <Contents book={book} rows={rows} on={on} here={here?.key} onClose={() => setContents(false)} onOpen={(i) => { comeBackTo(i); close(); setContents(false); }} />;
   return (
     <Screen>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <ReaderTop title={plainTitle(book.title, book.name)} about={notebook ? under(notebook.professor) : "Under whom do you study?"} read={read} page={page} onPage={onPage}
-          open={top} onOpen={(next) => { if (!notebookId) setChosen(null); setTop(next); }} onContents={() => { setTop(null); setContents(true); }}
-          lessons={{ notebooks, current: notebookId, onNotebook: (n) => void writeIn(n), onProfessor: (p) => store.start(book.id, p).then(writeIn) }} />
+        <ReaderTop title={plainTitle(book.title, book.name)} about={teacher ? under([teacher.name]) : "Under whom do you study?"} read={read} page={page} onPage={onPage}
+          open={top} onOpen={setTop} onContents={() => { setTop(null); setContents(true); }} onWho={() => { setTop(null); setPick("lesson"); }} />
         <View style={{ flex: 1 }}>
-          <FlashList {...props} extraData={{ on, chosen, viewing, page, activeSection, color }}
+          <FlashList {...props} extraData={{ on, chosen, page, activeSection, color }}
             renderItem={({ item, index }) => (
               <WriteRow row={item} index={index} notes={on.get(targetOf(item)) ?? NONE} dim={!!activeSection && activeSection !== item.section.key}
-                above={rows[index - 1]} words={chosen?.row === index ? chosen.words : null} open={chosen?.row === index ? open ?? null : null}
+                above={rows[index - 1]} words={chosen?.row === index ? chosen.words : null}
                 onTap={tap} onSlide={slide} onReveal={reveal} page={page}
-                onSee={(ids) => { setEditing(null); setSaved(null); setChosen({ row: index, words: null }); setViewing({ ids, at: 0 }); }} />
+                onSee={see} />
             )} />
 
-          {!bar && (saved || deleted || hint) && <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 40, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 16), pointerEvents: "box-none" }}>
+          {!bar && !pick && (saved || deleted || hint) && <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 40, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 16), pointerEvents: "box-none" }}>
             <Fade />
             {saved && <Animated.View entering={FadeInDown.duration(300)} accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 44 }}>
-              <Animated.View entering={ZoomIn.springify().damping(12)}><Star size={20} fill={color.accent} /></Animated.View><T as="smallStrong">Saved</T><Quote text={saved.quote} lang={saved.lang} />
+              <Animated.View entering={ZoomIn.springify().damping(12)}><TeacherStars names={saved.names} size={28} /></Animated.View><T as="smallStrong" style={{ flexShrink: 1 }}>{`Saved ${under(saved.names).replace(/^[UO]/, (c) => c.toLowerCase())}`}</T>
               <Button look="bare" onPress={() => { void store.setDeleted(saved.id, true); setSaved(null); }}>Undo</Button>
             </Animated.View>}
             {deleted && <Undo id={deleted} onDone={() => setDeleted(null)} />}
@@ -191,47 +226,59 @@ export function Write({ book, rows, notebooks, notebook: given, start, ask, page
         </View>
 
         {bar && deleted && <Undo id={deleted} onDone={() => setDeleted(null)} />}
-        {bar && (
+        {bar && row && (
           <Animated.View entering={SlideInDown.duration(260)} style={{ ...sheet, backgroundColor: color.card, paddingHorizontal: 20, paddingTop: 10, paddingBottom: Math.max(insets.bottom, 16) }}>
-            <View style={{ flexDirection: "row", alignItems: "center", minHeight: 44, gap: 4, marginBottom: 12 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", minHeight: 44, gap: 4, marginBottom: 8 }}>
               <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }} accessibilityLiveRegion="polite">
-                <T as="smallStrong" tone={color.accent}>{open ? placeOf(open, row) : whole ? `Whole ${nounOf(row.unit)}` : chosen!.words!.from === chosen!.words!.to ? "Word" : "Phrase"}</T>
-                <Quote text={open ? open.quote : whole ? "" : quoteOf(row.words, chosen!.words!)} lang={row.lang} />
+                <T as="smallStrong" tone={color.accent}>{editing ? "Edit note" : whole ? `Whole ${nounOf(row.unit)}` : chosen!.words!.from === chosen!.words!.to ? "Word" : "Phrase"}</T>
+                <Quote text={quote} lang={row.lang} />
               </View>
-              {!open && !whole && !editing && <Button onPress={() => choose({ row: chosen!.row, words: { from: 0, to: row.words.length - 1 } })}>{`Whole ${nounOf(row.unit)}`}</Button>}
+              {!whole && !editing && <Button onPress={() => choose({ row: chosen!.row, words: null })}>{`Whole ${nounOf(row.unit)}`}</Button>}
               {editing && <Button look="bare" tone={color.accent} onPress={() => { void store.setDeleted(editing, true); setDeleted(editing); setBody(""); setEditing(null); setChosen(null); }}>Delete</Button>}
-              {open && viewing.ids.length > 1 && <Button look="bare" onPress={() => setViewing({ ...viewing, at: (viewing.at + 1) % viewing.ids.length })}>{`${viewing.at + 1} of ${viewing.ids.length}`}</Button>}
               <IconButton icon="close" label="Close" fill="transparent" tone={color.soft} style={{ marginRight: -12 }} onPress={close} />
             </View>
             {failed && <T as="small" tone={color.accent} accessibilityLiveRegion="polite" style={{ paddingBottom: 8 }}>Your note couldn't be saved. Try again.</T>}
-            {open ? (
-              <View style={{ gap: 14 }}>
-                <ScrollView style={{ maxHeight: height * 0.25 }}><T selectable>{open.body}</T><NoteMeta note={open} /></ScrollView>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <Button icon="edit" onPress={() => { setEditing(open.id); setBody(open.body); setViewing(null); setChosen({ row: chosen!.row, words: open.from === null ? null : notesRange(open, row) }); write(); }}>Edit</Button>
-                  <Button look="tint" icon="plus" onPress={() => choose(chosen!)}>New note</Button>
-                </View>
-              </View>
-            ) : (
-              <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-                <TextInput ref={fieldRef} multiline value={body} onChangeText={(t) => { setBody(t); }} textAlignVertical="top" accessibilityLabel="Your note"
-                  placeholder="What did you learn?" placeholderTextColor={color.soft}
-                  style={[type.body, { flex: 1, minWidth: 0, minHeight: 56, maxHeight: 152, color: color.ink, backgroundColor: color.sunk, borderRadius: 28, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16 }]} />
-                <Button look="main" big disabled={!body.trim()} busy={saving} onPress={() => void save()}>Save</Button>
-              </View>
-            )}
+            {entries.length > 0 && <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, maxHeight: height * (typing ? 0.14 : 0.36), marginBottom: 12 }}>
+              {entries.map((n) => <Entry key={n.id} note={n} lang={row.lang} quote={n.quote && n.from !== null && locate(n, row.words) && quoteOf(row.words, locate(n, row.words)!) !== quote ? n.quote : ""}
+                onEdit={() => { setEditing(n.id); setBody(n.body); setChosen({ row: chosen!.row, words: locate(n, row.words) }); write(); }} onTeachers={() => setPick({ note: n.id })} />)}
+            </ScrollView>}
+            <TextInput ref={fieldRef} multiline value={body} onChangeText={setBody} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} textAlignVertical="top" accessibilityLabel="Your note"
+              placeholder="What did you learn?" placeholderTextColor={color.soft}
+              style={[type.body, { minHeight: 56, maxHeight: 128, color: color.ink, backgroundColor: color.sunk, borderRadius: 28, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16 }]} />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 12 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`${under(nameOf(who))}. Change or add a teacher`} onPress={() => setPick(editing ? { note: editing } : "new")} style={({ pressed }) => ({ flex: 1, minHeight: 56, flexDirection: "row", alignItems: "center", gap: 8, opacity: pressed ? 0.6 : 1 })}>
+                <TeacherStars names={nameOf(who)} size={32} />
+                <T as="smallStrong" style={{ flexShrink: 1 }} numberOfLines={3}>{under(nameOf(who))}</T><Icon name="down" size={16} />
+              </Pressable>
+              <Button look="main" big disabled={!body.trim()} busy={saving} onPress={() => void save()}>Save</Button>
+            </View>
           </Animated.View>
+        )}
+        {pick && (pick === "lesson" || pick === "new" || picked) && (
+          <ChooseTeacher title={pick === "lesson" ? "Who are you studying with?" : "Who taught you this?"} teachers={teachers} chosen={now} onClose={done} onAdd={add}
+            hint={pick === "lesson" ? "New notes are kept under this name." : now.length < 2 ? "Tap a name to change. Learned it from both? Tap Also." : picked ? "This note is kept under each of them." : `Only this note. The next one is under ${namesOf(nameOf(lesson ? [lesson] : []))} again.`}
+            onOnly={(t) => { void teach([t.id]); done(); }}
+            {...(pick !== "lesson" && { onAlso: (t: Teacher) => void teach([...now, t.id]), onLeave: (t: Teacher) => void teach(now.filter((id) => !t.ids.includes(id))) })} />
         )}
       </KeyboardAvoidingView>
     </Screen>
   );
 }
 
-const placeOf = (n: Note, row: Row) => (n.from === null ? `Whole ${nounOf(row.unit)}` : n.from === n.to ? "Word" : "Phrase");
-const notesRange = (n: Note, row: Row): Range | null => {
-  const marks = marksOf([n], row.words).words, from = marks.indexOf(true);
-  return from < 0 ? null : { from, to: marks.lastIndexOf(true) };
-};
+/** A note that is there already, over the field for the next one. */
+function Entry({ note, quote, lang, onEdit, onTeachers }: { note: Note; /** Its words, when it is on more than was tapped */ quote: string; lang: string; onEdit: () => void; onTeachers: () => void }) {
+  const color = useColor();
+  return (
+    <View style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: color.line }}>
+      <Quote text={quote} lang={lang} />
+      <View style={{ flexDirection: "row", gap: 4 }}>
+        <T style={{ flex: 1, paddingTop: 4 }} selectable>{note.body}</T>
+        <IconButton icon="edit" label="Edit note" fill="transparent" tone={color.soft} style={{ marginTop: -6, marginBottom: -10 }} onPress={onEdit} />
+      </View>
+      <NoteMeta note={note} onTeachers={onTeachers} />
+    </View>
+  );
+}
 /** Long quotes show how they begin and end: cutting Arabic off mid-line breaks its letters. */
 function Quote({ text, lang }: { text: string; lang: string }) {
   const color = useColor(), words = text.split(" ");
@@ -240,18 +287,17 @@ function Quote({ text, lang }: { text: string; lang: string }) {
 }
 
 interface WriteRowProps {
-  row: Row; index: number; notes: Note[]; dim: boolean; above: Row | undefined; words: Range | null; open: Note | null; page: Page;
-  onTap: (row: number, word: number) => void; onSlide: (row: number, words: Range, done: boolean) => void; onReveal: (y: number, height: number) => void; onSee: (ids: string[]) => void;
+  row: Row; index: number; notes: Note[]; dim: boolean; above: Row | undefined; words: Range | null; page: Page;
+  onTap: (row: number, word: number) => void; onSlide: (row: number, words: Range, done: boolean) => void; onReveal: (y: number, height: number) => void; onSee: (row: number) => void;
 }
-function WriteRow({ row, index, notes, dim, above, words, open, page, onTap, onSlide, onReveal, onSee }: WriteRowProps) {
+function WriteRow({ row, index, notes, dim, above, words: lit, page, onTap, onSlide, onReveal, onSee }: WriteRowProps) {
   const color = useColor(), marks = useMemo(() => marksOf(notes, row.words), [notes, row]), whole = notes.filter((n) => n.from === null);
-  const lit = open ? notesRange(open, row) : words;
   const look = useMemo<Look>(() => ({ noted: marks.words, whole: marks.whole, lit, studying: false }), [marks, lit?.from, lit?.to]);
   const tap = useCallback((w: number) => onTap(index, w), [onTap, index]);
   const slide = useCallback((w: Range, done: boolean) => onSlide(index, w, done), [onSlide, index]);
   return (
     <RowView row={row} above={above} page={page} look={look} onTap={tap} onSlide={slide} onReveal={onReveal} dim={dim}>
-      {whole.length > 0 && <Button look="bare" tone={color.accent} style={{ alignSelf: row.lang === "en" ? "flex-start" : "flex-end", paddingHorizontal: 0 }} onPress={() => onSee(whole.map((n) => n.id))}>{`${count(whole.length, "note")} on the whole ${nounOf(row.unit)}`}</Button>}
+      {whole.length > 0 && <Button look="bare" tone={color.accent} style={{ alignSelf: row.lang === "en" ? "flex-start" : "flex-end", paddingHorizontal: 0 }} onPress={() => onSee(index)}>{`${count(whole.length, "note")} on the whole ${nounOf(row.unit)}`}</Button>}
     </RowView>
   );
 }

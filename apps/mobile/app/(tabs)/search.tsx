@@ -8,6 +8,7 @@ import { plainTitle, stamp, under } from "../../src/study/names.ts";
 import { Loading } from "../../src/ui/loading.tsx";
 import { Button, Icon, IconButton, inputStyle, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
+import { useTakeNotes } from "../../src/ui/take-notes.tsx";
 import { color, script } from "../../src/ui/theme.ts";
 
 type Hit = { key: string; note: Note; text?: undefined } | { key: string; text: Passage; note?: undefined };
@@ -15,16 +16,16 @@ const arabic = /\p{Script=Arabic}/u;
 
 /** Every note, and every text of the books on this phone, by a word of either. */
 export default function Search() {
-  const router = useRouter(), store = useStore();
+  const router = useRouter(), takeNotes = useTakeNotes(), store = useStore();
   const [typed, setTyped] = useState(""), [query, setQuery] = useState("");
   useEffect(() => { const t = setTimeout(() => setQuery(typed.trim()), 150); return () => clearTimeout(t); }, [typed]);
   const found = useStored(async (s) => ({ query, notes: await (query ? s.search(query) : s.latest()), texts: await s.find(query) }), [query]);
   const before = useStored((s) => s.recall<string[]>("searched"), []);
   const names = useStored(async (s) => new Map((await s.shelf()).map((b) => [b.id, plainTitle(b.title, b.name)])), []);
   const searching = !!typed.trim() && found?.query !== typed.trim();
-  const open = (path: string) => {
+  const open = ({ note: n, text: t }: Hit) => {
     if (query) void store.remember("searched", [query, ...(before ?? []).filter((w) => w !== query)].slice(0, 5)).then(() => store.changed());
-    router.push(path as "/");
+    if (n) router.push(`/read/${n.bookId}?study=1&at=${encodeURIComponent(n.target)}`); else takeNotes(t.bookId, { at: t.row });
   };
   const sections = [
     { title: found?.query ? "In my notes" : "Latest notes", data: (found?.notes ?? []).map((note): Hit => ({ key: note.id, note })) },
@@ -45,13 +46,14 @@ export default function Search() {
         </View> : undefined}
         ListEmptyComponent={!found ? <Loading /> : <T tone={color.soft} style={{ paddingTop: 16 }}>{found.query ? "Nothing has these words, in your notes or your books. Try fewer letters." : "Your notes will be listed here."}</T>}
         renderSectionHeader={({ section }) => <T as="smallStrong" tone={color.soft} style={{ paddingTop: 16 }}>{section.title}</T>}
-        renderItem={({ item: { note: n, text: t } }) => {
+        renderItem={({ item }) => {
+          const { note: n, text: t } = item;
           const line = n ? n.quote || n.heading : t.text, tone = n ? color.accent : color.ink;
           return (
-            <Pressable accessibilityRole="button" onPress={() => open(n ? `/read/${n.bookId}?study=1&at=${encodeURIComponent(n.target)}` : `/read/${t.bookId}?at=${encodeURIComponent(t.row)}`)} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line, gap: 2 }}>
+            <Pressable accessibilityRole="button" onPress={() => open(item)} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line, gap: 2 }}>
               {arabic.test(line) ? <Text numberOfLines={1} style={[script(t?.lang === "ur" ? "ur" : "ar", t?.lang === "ur" ? 16 : 20), { color: tone }, n && { textAlign: "left" }]}>{line}</Text> : <T as="smallStrong" tone={tone} numberOfLines={2}>{line}</T>}
               {n && <T numberOfLines={4}>{n.body}</T>}
-              <T as="small" tone={color.soft}>{n ? `${under(n.professor)}, ${names?.get(n.bookId) ?? ""}\n${stamp(n.createdAt)}` : names?.get(t.bookId) ?? ""}</T>
+              <T as="small" tone={color.soft}>{n ? `${under(n.teachers)}, ${names?.get(n.bookId) ?? ""}\n${stamp(n.createdAt)}` : names?.get(t.bookId) ?? ""}</T>
             </Pressable>
           );
         }} />

@@ -62,7 +62,7 @@ function Doors({ book: b }: { book: ShelfBook }) {
 /** With a dot while there are notes that would be lost with the phone. */
 function AccountButton() {
   const router = useRouter(), { sync, session, error, at } = useSync(), waiting = useStored(() => sync.waiting(), [at]);
-  const unsafe = !!waiting && (!session || !!error);
+  const unsafe = !!waiting && (!session || !!error); // someone without a place was told, and need not be told by a dot for ever
   return (
     <View>
       <IconButton icon="person" label={unsafe ? "Account and backup. Some notes are only on this phone" : "Account and backup"} fill={color.card} style={{ boxShadow: "0 4px 16px rgba(90,40,24,0.1)" }} onPress={() => router.push("/account")} />

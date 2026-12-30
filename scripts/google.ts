@@ -2,7 +2,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ask, call, ready, run } from "./run.ts";
-import { need, remember, root, Stop } from "./settings.ts";
+import { need, NOTES_SECRETS, NOTES_SETTINGS, remember, root, Stop } from "./settings.ts";
 
 const REGION = "asia-southeast1"; // Singapore, beside the databases
 const ACCOUNT = "almaktab-run", REPOSITORY = "almaktab";
@@ -29,7 +29,7 @@ export async function google(): Promise<void> {
   run("gcloud", ["artifacts", "repositories", "set-cleanup-policies", REPOSITORY, "--policy", policy, "--no-dry-run", ...place]);
   rmSync(policy);
 
-  // The backends run as a user that may read their two secrets and nothing else in the project.
+  // The backends run as a user that may read their secrets and nothing else in the project.
   const runner = `${ACCOUNT}@${project}.iam.gserviceaccount.com`;
   if (!ask("gcloud", ["iam", "service-accounts", "describe", runner, ...on])) run("gcloud", ["iam", "service-accounts", "create", ACCOUNT, ...on]);
 
@@ -37,18 +37,18 @@ export async function google(): Promise<void> {
   run("gcloud", ["auth", "configure-docker", host, "--quiet"]);
 
   const parts = [
-    { name: "almaktab-library", file: "apps/api/Dockerfile", port: 4000, variable: "ALMAKTAB_API_DATABASE_URL", remembered: "LIVE_LIBRARY_URL", settings: ["--set-env-vars", "ALMAKTAB_API_FILES_ROOT=none"] },
-    { name: "almaktab-notes", file: "apps/notes-api/Dockerfile", port: 4100, variable: "ALMAKTAB_NOTES_DATABASE_URL", remembered: "LIVE_NOTES_URL", settings: ["--set-env-vars", "ALMAKTAB_NOTES_TRUST_PROXY=1"] },
+    { name: "almaktab-library", file: "apps/api/Dockerfile", port: 4000, variables: ["ALMAKTAB_API_DATABASE_URL"], remembered: "LIVE_LIBRARY_URL", settings: ["--set-env-vars", "ALMAKTAB_API_FILES_ROOT=none"] },
+    { name: "almaktab-notes", file: "apps/notes-api/Dockerfile", port: 4100, variables: NOTES_SECRETS, remembered: "LIVE_NOTES_URL", settings: ["--set-env-vars", ["ALMAKTAB_NOTES_TRUST_PROXY=1", ...Object.entries(NOTES_SETTINGS).map(([k, v]) => `${k}=${v}`)].join(",")] },
   ];
   for (const part of parts) {
-    const version = secret(`${part.name}-database`, need(part.variable), runner, on);
+    const secrets = part.variables.map((v) => { const name = `${part.name}-${v.replace(/^ALMAKTAB_(API|NOTES)_/, "").replace("DATABASE_URL", "database").replaceAll("_", "-").toLowerCase()}`; return `${v}=${name}:${secret(name, need(v), runner, on)}`; });
     const image = `${host}/${project}/${REPOSITORY}/${part.name}:${tag}`;
     run("docker", ["build", "--platform", "linux/amd64", "-f", part.file, "-t", image, "."]);
     run("docker", ["push", image]);
     ask("docker", ["image", "rm", image]);
     // One small instance at most, none when nobody asks: that is what keeps this free.
     run("gcloud", ["run", "deploy", part.name, "--image", image, "--region", REGION, "--port", String(part.port), "--service-account", runner,
-      "--set-secrets", `${part.variable}=${part.name}-database:${version}`, ...part.settings,
+      "--set-secrets", secrets.join(","), ...part.settings,
       "--cpu", "1", "--memory", "512Mi", "--min-instances", "0", "--max-instances", "1", "--cpu-throttling", "--allow-unauthenticated", ...on]);
     const url = ask("gcloud", ["run", "services", "describe", part.name, "--region", REGION, "--format", "value(status.url)", ...on])?.trim();
     if (!url?.startsWith("https://")) throw new Stop(`${part.name} has no address`);

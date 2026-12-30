@@ -25,20 +25,21 @@ export function useSync() {
   return { sync, ...useSyncExternalStore(sync.subscribe, () => sync.state, () => sync.state) };
 }
 
-/** Backs up shortly after a change, when the app is opened again, and now and then while it stays open. */
+/** Backs up shortly after a change, when the app is opened again, and now and then while it stays open:
+ *  seldom, as each time wakes the database, which sleeps after 5 minutes and is free only for so many hours a month. */
 export function useBackup(store: Store | undefined, sync: Sync | undefined): void {
   useEffect(() => { if (store) void fetchPlaces(store); }, [store]);
   useEffect(() => {
     if (!store || !sync) return;
     let soon: ReturnType<typeof setTimeout> | undefined;
-    const go = () => { if (sync.state.session) void sync.run().then(() => fetchMissing(store, sync)); };
+    const go = () => { if (sync.state.session) void sync.follow().then(() => fetchMissing(store, sync)); };
     void sync.open().then(go);
     const changed = store.subscribe(() => {
       clearTimeout(soon);
       soon = setTimeout(() => void sync.waiting().then((n) => { if (n) go(); else if (sync.state.session) void fetchMissing(store, sync); }), 3000); // signing in brings notes whose books are not here
     });
     const state = AppState.addEventListener("change", (s) => { if (s === "active") go(); });
-    const often = setInterval(go, 5 * 60_000);
+    const often = setInterval(go, 30 * 60_000);
     return () => { clearTimeout(soon); clearInterval(often); changed(); state.remove(); };
   }, [store, sync]);
 }

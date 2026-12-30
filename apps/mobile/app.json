@@ -15,7 +15,7 @@
     "web": { "bundler": "metro", "output": "single" },
     "plugins": [
       ["expo-router", { "root": "app" }],
-      "expo-font", "expo-secure-store", "expo-sqlite", "expo-status-bar",
+      "expo-font", "expo-secure-store", "expo-sqlite", "expo-status-bar", "expo-web-browser",
       ["expo-splash-screen", { "image": "./assets/icon-foreground.png", "imageWidth": 160, "backgroundColor": "#A8241C" }]
     ]
   }

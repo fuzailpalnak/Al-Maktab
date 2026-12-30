@@ -241,9 +241,13 @@ export const SyncReply = Type.Object({
 }, { description: "Everything newer than `since`, the phone's own changes among it" });
 export type SyncReply = Static<typeof SyncReply>;
 
-export const Credentials = Type.Object({
-  email: Type.String({ minLength: 3, maxLength: 254, pattern: "^[^\\s@]+@[^\\s@]+$" }), password: Type.String({ minLength: 8, maxLength: 200 }),
+export const SignIn = Type.Object({
+  ticket: Type.String({ maxLength: 2000, description: "What the browser brought back from Google" }),
+  verifier: Type.String({ minLength: 43, maxLength: 128, description: "The secret whose SHA-256 was given to /v1/google/start" }),
 });
-export type Credentials = Static<typeof Credentials>;
-export const Session = Type.Object({ token: Type.String(), userId: Type.String(), email: Type.String() });
+export type SignIn = Static<typeof SignIn>;
+const Cloud = Type.Boolean({ description: "Has a place: notes are backed up. Without one they stay on the phone" });
+export const Session = Type.Object({ token: Type.String(), userId: Type.String(), email: Type.String(), cloud: Cloud });
 export type Session = Static<typeof Session>;
+export const Me = Type.Object({ cloud: Cloud });
+export type Me = Static<typeof Me>;

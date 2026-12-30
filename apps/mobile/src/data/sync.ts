@@ -1,12 +1,15 @@
-import type { Credentials, Session, SyncNote, SyncNotebook, SyncReply, SyncRequest } from "@almaktab/contracts";
+import type { Me, Session, SignIn, SyncNote, SyncNotebook, SyncReply, SyncRequest } from "@almaktab/contracts";
 import type { Sql } from "./sql.ts";
 import { searchText, type Store } from "./store.ts";
 
 /** How the notes server is called; `status` on an error is what it answered. */
 export type Post = <T>(path: string, body: unknown, token?: string) => Promise<T>;
 export interface Vault { read(): Promise<Session | null>; write(session: Session | null): Promise<void> }
-export type SyncState = { session: Session | null; busy: boolean; /** Why the last try failed */ error: string; at: number | null; /** Books being fetched for notes that came from the server */ getting: number };
+/** Whose notes are on this phone. Kept when a session ends, so that nobody else's account takes them in. */
+export interface Owner { id: string; email: string }
+export type SyncState = { /** False until it is known who is signed in */ opened: boolean; /** Nobody has signed in here yet: that comes before anything else */ owner: Owner | null; session: Session | null; busy: boolean; /** Why the last try failed */ error: string; at: number | null; /** Books being fetched for notes that came from the server */ getting: number };
 
+const DAY = 86_400_000;
 const BATCH = 200, BYTES = 1_500_000; // as SYNC_BATCH and SYNC_BYTES in the contracts, which are not loaded on the phone
 /** At most, an Arabic letter being two bytes and a few signs three. */
 const bytes = (n: SyncNote) => 600 + 3 * (n.quote.length + n.heading.length + n.body.length) + 40 * (n.also?.length ?? 0);
@@ -36,7 +39,7 @@ export class Sync {
   readonly #listeners = new Set<() => void>();
   #running: Promise<void> | null = null;
   #again = false;
-  state: SyncState = { session: null, busy: false, error: "", at: null, getting: 0 };
+  state: SyncState = { opened: false, owner: null, session: null, busy: false, error: "", at: null, getting: 0 };
 
   constructor(store: Store, post: Post, vault: Vault) {
     this.#store = store;
@@ -50,40 +53,90 @@ export class Sync {
   getting(books: number): void { if (books !== this.state.getting) this.#set({ getting: books }); }
 
   async open(): Promise<void> {
-    this.#set({ session: await this.#vault.read(), at: await this.#store.recall<number>("synced") });
+    const session = await this.#vault.read();
+    let owner = await this.#store.recall<Owner>("owner");
+    if (session && !owner) await this.#store.remember("owner", owner = { id: session.userId, email: session.email });
+    this.#set({ opened: true, owner, session, at: await this.#store.recall<number>("synced") });
   }
 
-  async signIn(who: Credentials, isNew: boolean): Promise<void> {
-    const session = await this.#post<Session>(isNew ? "/v1/account" : "/v1/session", who);
+  async signIn(proof: SignIn): Promise<void> {
+    const session = await this.#post<Session>("/v1/session", proof), owner = { id: session.userId, email: session.email }, before = this.state.owner;
+    const other = !!before?.id && before.id !== owner.id;
+    if (other && before.email !== owner.email && await this.notes()) {
+      await this.#post("/v1/session/end", {}, session.token).catch(() => undefined);
+      throw new Error(`The notes on this phone belong to ${before.email}. Sign in with that account.`);
+    }
+    if (other) await this.#unsent(); // also the same person with a new account: nothing here is on the server
+    await this.#store.remember("owner", owner);
     await this.#vault.write(session);
-    this.#set({ session, error: "" });
+    this.#set({ session, owner, error: "" });
     await this.run();
+  }
+  /** Goes on without an account. Only for trying the app out where the server cannot be signed in to. */
+  async skip(): Promise<void> {
+    const owner = { id: "", email: "" };
+    await this.#store.remember("owner", owner);
+    this.#set({ owner });
+  }
+  async #cloud(cloud: boolean): Promise<void> {
+    const { session } = this.state;
+    if (!session || session.cloud === cloud) return;
+    const next = { ...session, cloud };
+    await this.#vault.write(next);
+    this.#set({ session: next });
+  }
+  /** Backs up; without a place it asks, once a day or `now`, whether there is one. */
+  async follow(now = false): Promise<void> {
+    const { session } = this.state;
+    if (!session) return;
+    if (!session.cloud) {
+      const asked = await this.#store.recall<number>("asked") ?? 0, at = Date.now();
+      if (!now && at >= asked && at - asked < DAY) return;
+      try {
+        const { cloud } = await this.#post<Me>("/v1/me", {}, session.token);
+        await this.#store.remember("asked", at);
+        await this.#cloud(cloud);
+      } catch (e) {
+        if ((e as { status?: number }).status === 401) await this.#ended();
+        return; // no internet: next time
+      }
+    }
+    await this.run();
+  }
+  /** The server does not know this session any more. The notes stay here, and so does whose they are. */
+  async #ended(): Promise<void> {
+    await this.#vault.write(null);
+    this.#set({ session: null });
   }
   /** Takes the notes off this phone, but never before all of them are on the server. */
   async signOut(): Promise<void> {
     await this.run();
-    if (this.state.error || await this.waiting()) throw new Error("Some notes are not backed up yet. Connect to the internet and try again.");
+    if (await this.notes() && (this.state.error || await this.waiting())) throw new Error("Some notes are not backed up yet. Connect to the internet and try again.");
     const { session } = this.state;
     if (session) await this.#post("/v1/session/end", {}, session.token).catch(() => undefined);
     await this.#forget();
   }
   /** The account and its notes on the server are gone; what is on this phone stays. */
-  async deleteAccount(password: string): Promise<void> {
+  async deleteAccount(): Promise<void> {
     const { session } = this.state;
     if (!session) return;
-    await this.#post("/v1/account/delete", { email: session.email, password });
+    await this.#post("/v1/account/delete", {}, session.token);
     await this.#vault.write(null);
+    await this.#unsent();
+    this.#set({ session: null, owner: null, at: null, error: "" });
+  }
+  /** As if nothing here had ever been sent. */
+  async #unsent(): Promise<void> {
     await this.#store.db.transaction(async (sql) => {
-      await sql.exec("UPDATE notebooks SET rev = 0, dirty = 1; UPDATE notes SET rev = 0, dirty = 1; DELETE FROM meta WHERE key IN ('since', 'synced')");
+      await sql.exec("UPDATE notebooks SET rev = 0, dirty = 1; UPDATE notes SET rev = 0, dirty = 1; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked')");
     });
-    this.#set({ session: null, at: null, error: "" });
   }
   async #forget() {
     await this.#vault.write(null);
     await this.#store.db.transaction(async (sql) => {
-      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM meta WHERE key IN ('since', 'synced', 'last', 'searched') OR key LIKE 'draft:%' OR key LIKE 'lessons:%'");
+      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked', 'last', 'searched') OR key LIKE 'draft:%' OR key LIKE 'lessons:%'");
     });
-    this.#set({ session: null, at: null, error: "" });
+    this.#set({ session: null, owner: null, at: null, error: "" });
     this.#store.changed();
   }
   /** How many notes are only on this phone. */
@@ -91,9 +144,14 @@ export class Sync {
     return (await this.#store.db.get<{ n: number }>("SELECT count(*) AS n FROM notes WHERE dirty = 1"))!.n;
   }
 
+  /** How many notes there are on this phone. */
+  async notes(): Promise<number> {
+    return (await this.#store.db.get<{ n: number }>("SELECT count(*) AS n FROM notes WHERE deleted = 0"))!.n;
+  }
+
   /** One at a time; asked for again while running, it goes round once more. */
   run(): Promise<void> {
-    if (!this.state.session) return Promise.resolve();
+    if (!this.state.session?.cloud) return Promise.resolve();
     if (this.#running) { this.#again = true; return this.#running; }
     this.#running = (async () => {
       this.#set({ busy: true });
@@ -104,7 +162,8 @@ export class Sync {
         this.#set({ busy: false, error: "", at });
       } catch (e) {
         const { message, status } = e as Error & { status?: number };
-        if (status === 401) { await this.#vault.write(null); this.#set({ session: null }); } // the notes stay here
+        if (status === 401) await this.#ended();
+        if (status === 403) await this.#cloud(false);
         this.#set({ busy: false, error: message });
       } finally {
         this.#running = null;

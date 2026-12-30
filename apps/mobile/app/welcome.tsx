@@ -1,4 +1,3 @@
-import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, useWindowDimensions, View, type TextStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,9 +13,9 @@ import { color, script } from "../src/ui/theme.ts";
 
 const TITLE = wordsOfLine(LESSON_TITLE), WORDS = [...wordsOf(LESSON), ...TITLE], TEXT = WORDS.length - TITLE.length;
 
-/** The very first screen: what the app is for, tried out on a hadith. Also opened again from the account page. */
+/** The first screen after signing in: what the app is for, tried out on a hadith. Also opened again from the account page. */
 export default function Welcome() {
-  const router = useRouter(), insets = useSafeAreaInsets(), enter = useEnter();
+  const insets = useSafeAreaInsets(), enter = useEnter();
   const books = useStored((s) => s.shelf(), []), [tried, setTried] = useState<number | null>(null);
   const small = useWindowDimensions().height < 680;
   const marked = tried ?? LESSON_WORD;
@@ -54,7 +53,6 @@ export default function Welcome() {
         <T as={small ? "title" : "hero"} accessibilityRole="header" style={{ marginBottom: small ? 20 : 12 }}>Every lesson, beside the words it explains</T>
         {!small && <T tone={color.soft} style={{ paddingBottom: 24 }}>Tap a word of a text or a title, or slide across a few, and write what you learned. It is there whenever you open that place again.</T>}
         <Button look="main" big onPress={() => void enter(true)}>{books?.length ? "Back to my books" : "Choose my first book"}</Button>
-        {!books?.length && <Button look="bare" style={{ marginTop: 8 }} onPress={() => router.push("/account?in=1")}>I already have an account</Button>}
       </View>
     </Screen>
   );

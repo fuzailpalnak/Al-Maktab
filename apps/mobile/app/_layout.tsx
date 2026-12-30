@@ -20,14 +20,14 @@ import { StoreContext } from "../src/data/use.tsx";
 import { T } from "../src/ui/parts.tsx";
 import { AsksTeacher } from "../src/ui/take-notes.tsx";
 import { Teachers } from "../src/ui/teachers.tsx";
-import { Splash } from "../src/ui/splash.tsx";
+import { Splash, SplashGone } from "../src/ui/splash.tsx";
 import { color } from "../src/ui/theme.ts";
 
 void SplashScreen.preventAutoHideAsync();
 
 export default function Layout() {
   const [store, setStore] = useState<Store>();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(false), [gone, setGone] = useState(false);
   const [fonts, fontError] = useFonts({ Amiri_400Regular, CormorantGaramond_600SemiBold, Figtree_400Regular, Figtree_600SemiBold, NotoNastaliqUrdu_400Regular, NotoNastaliqUrdu_700Bold });
   useEffect(() => { openStore().then(setStore, (e: unknown) => { console.error(e); setFailed(true); }); }, []);
   const sync = useMemo(() => store && makeSync(store), [store]);
@@ -42,21 +42,22 @@ export default function Layout() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.paper }}>
       <SafeAreaProvider>
         <KeyboardProvider>
-          <StoreContext value={store}>
+          <SplashGone value={gone}><StoreContext value={store}>
             <SyncContext value={sync}>
               <StatusBar style="dark" />
               <Teachers><AsksTeacher>
               <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper }, animation: "slide_from_right" }}>
                 <Stack.Screen name="(tabs)" options={{ animation: "fade" }} />
+                <Stack.Screen name="sign-in" options={{ animation: "fade", gestureEnabled: false }} />
                 <Stack.Screen name="welcome" options={{ animation: "fade" }} />
                 <Stack.Screen name="revise/[id]" options={{ animation: "slide_from_bottom" }} />
               </Stack>
               </AsksTeacher></Teachers>
             </SyncContext>
-          </StoreContext>
+          </StoreContext></SplashGone>
         </KeyboardProvider>
       </SafeAreaProvider>
-      <Splash ready />
+      <Splash ready onGone={() => setGone(true)} />
     </GestureHandlerRootView>
   );
 }

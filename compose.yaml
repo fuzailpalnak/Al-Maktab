@@ -92,6 +92,9 @@ services:
     environment:
       ALMAKTAB_NOTES_DATABASE_URL: postgresql://almaktab_notes:${ALMAKTAB_NOTES_PASSWORD:-almaktab_notes}@db:5432/almaktab_notes
       ALMAKTAB_NOTES_CORS_ORIGINS: ${ALMAKTAB_NOTES_CORS_ORIGINS:-http://localhost:8081}
+      ALMAKTAB_NOTES_TESTING: "true"   # signing in may lead back to Expo Go and localhost
+      ALMAKTAB_NOTES_GOOGLE_ID: ${ALMAKTAB_NOTES_GOOGLE_ID:-}
+      ALMAKTAB_NOTES_GOOGLE_SECRET: ${ALMAKTAB_NOTES_GOOGLE_SECRET:-}
     ports:
       - "4100:4100"
     depends_on:

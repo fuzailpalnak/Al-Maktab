@@ -4,7 +4,12 @@ import type pg from "pg";
 
 const NOTEBOOK = `id, rev, deleted, updated_at AS "updatedAt", book_id AS "bookId", professor, started_at AS "startedAt"`;
 const NOTE = `id, rev, deleted, updated_at AS "updatedAt", notebook_id AS "notebookId", book_id AS "bookId", target,
-              word_from AS "from", word_to AS "to", quote, heading, body, created_at AS "createdAt", also`;
+              word_from AS "from", word_to AS "to", quote, heading, body, created_at AS "createdAt", coalesce(also, '{}') AS also`;
+
+/** Deleted notes keep their words this long, in case of a mistake; then only the mark stays, for phones that have not heard of it. */
+const KEEP_DELETED = 30 * 86_400_000;
+/** What the rows of someone's notes take, without their indexes. */
+const SIZE = "SELECT coalesce(sum(pg_column_size(n.*)), 0)::bigint AS size FROM notes n WHERE user_id = $1 AND NOT deleted";
 
 /** The second version of a note gets an id made from what it says: sending it twice makes one copy, not two. */
 function copyId(note: SyncNote): string {
@@ -23,7 +28,7 @@ const together = (old: SyncNote, n: SyncNote) => [...new Set([...(old.also ?? []
  * is never overwritten: the first version stays and the second is kept beside it as a note of its own.
  * An edit is worth more than a deletion made without knowing of it.
  */
-export async function sync(db: pg.Pool, userId: string, request: SyncRequest): Promise<SyncReply> {
+export async function sync(db: pg.Pool, userId: number, request: SyncRequest, limit: number): Promise<SyncReply> {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
@@ -43,12 +48,14 @@ export async function sync(db: pg.Pool, userId: string, request: SyncRequest): P
     }
 
     if (request.notes.length) {
+      await client.query("UPDATE notes SET quote = '', heading = '', body = '' WHERE user_id = $1 AND deleted AND body <> '' AND updated_at < $2", [userId, Date.now() - KEEP_DELETED]);
+      const size = async () => (await client.query<{ size: number }>(SIZE, [userId])).rows[0]!.size, before = await size();
       const write = (n: SyncNote) => client.query(`
         INSERT INTO notes (user_id, id, rev, deleted, updated_at, notebook_id, book_id, target, word_from, word_to, quote, heading, body, created_at, also)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-        ON CONFLICT (user_id, id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, updated_at = excluded.updated_at, body = excluded.body,
+        ON CONFLICT (user_id, id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, updated_at = excluded.updated_at, quote = excluded.quote, heading = excluded.heading, body = excluded.body,
           notebook_id = excluded.notebook_id, also = excluded.also`,
-      [userId, n.id, ++rev, n.deleted, n.updatedAt, n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, n.createdAt, n.also ?? []]);
+      [userId, n.id, ++rev, n.deleted, n.updatedAt, n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, n.createdAt, n.also?.length ? n.also : null]);
       const known = new Map((await client.query<SyncNote>(`SELECT ${NOTE} FROM notes WHERE user_id = $1 AND id = ANY($2)`,
         [userId, request.notes.flatMap((n) => [n.id, copyId(n)])])).rows.map((r) => [r.id, r]));
       for (const sent of request.notes) {
@@ -65,6 +72,8 @@ export async function sync(db: pg.Pool, userId: string, request: SyncRequest): P
           if (!known.has(id)) await write({ ...n, id });
         } else await write(n);
       }
+      const after = await size();
+      if (after > limit && after > before) throw Object.assign(new Error("Your backup is full. New notes stay on this phone only, until you delete some."), { statusCode: 413 });
     }
     if (rev !== user!.rev) await client.query("UPDATE users SET rev = $2 WHERE id = $1", [userId, rev]);
 

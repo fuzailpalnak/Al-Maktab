@@ -28,6 +28,7 @@ Put their connection strings in `.env.live` (made from `.env.live.example`, neve
 ```bash
 npm run live setup                        # logins, copy of this computer's books and notes, comparison; safe to repeat
 npm run live check                        # sizes and access
+npm run live people                       # who uses the app, and whose notes are in the cloud
 npm run live backup                       # to var/backups/live; does nothing if nothing changed
 npm run live extractor ingest-local /data # new PDFs, straight into the live books ...
 npm run live -- extractor worker --once   # ... and their extraction
@@ -40,6 +41,16 @@ npm run live -- extractor worker --once   # ... and their extraction
   `/health/live`; `/health/ready` asks the database and would keep it awake.
 - Restore into an empty database: `pg_restore --no-owner --no-comments --single-transaction --exit-on-error -d <connection string> <file>`
   (the logins `almaktab_reader` or `almaktab_notes` must exist first).
+
+## Signing in with Google
+
+Everyone who uses the notes app signs in with Google. Once, at [console.cloud.google.com](https://console.cloud.google.com) (free, no card):
+
+1. Make a project. Under "Google Auth Platform" give the app a name and a support email, and choose "External".
+2. Under "Clients" make an OAuth client of the type **Web application** (also for the phone: the notes server speaks with Google, not the app).
+   Authorized redirect URIs: `https://<address of the notes server>/v1/google/done` and, to try it here, `http://localhost:4100/v1/google/done`.
+3. Put its ID and secret in `.env.live` as `ALMAKTAB_NOTES_GOOGLE_ID` and `ALMAKTAB_NOTES_GOOGLE_SECRET`, then `npm run deploy backends`.
+4. Under "Audience" press "Publish app". The app asks only for name and email.
 
 ## Hosting (free plans, no card)
 

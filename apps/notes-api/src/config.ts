@@ -17,6 +17,15 @@ export const config = {
    *  A number and not "all": what comes before our own proxy's entry is written by the visitor. */
   trustProxy: int("TRUST_PROXY", 0),
   signInsPerMinute: int("SIGN_INS_PER_MINUTE", 10),
+  /** The OAuth client of the Google Cloud project; without both nobody can sign in. */
+  googleId: env("GOOGLE_ID", ""),
+  googleSecret: env("GOOGLE_SECRET", ""),
+  /** Signing in may also lead back to Expo Go and to a browser on this computer. Off once the app is in the stores. */
+  testing: env("TESTING", "false") === "true",
+  /** So many people have their notes kept here, those who joined first; everyone else's stay on the phone. */
+  places: int("PLACES", 10),
+  /** And so much each, in MB of notes that are not deleted: places x this must stay well below the database's limit. */
+  placeSize: int("PLACE_SIZE", 50),
   logLevel: env("LOG_LEVEL", "info"),
 };
 export type Config = typeof config;

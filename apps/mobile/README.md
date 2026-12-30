@@ -56,10 +56,17 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   made from the book whenever it is saved (`#index` in `src/data/store.ts`).
 - **Revising** goes in rounds of eight texts, from one book or all: never remembered first, then the longest ago
   (`round` in `src/data/store.ts`). When a text was remembered is kept on this phone only; it is not backed up.
-- **The first launch** shows `app/welcome.tsx` once (`welcomed` in the `meta` table). The books page
+- **The first launch** shows `app/welcome.tsx` once, after signing in (`welcomed` in the `meta` table). The books page
   then goes on from the place last read (`last`).
 - **The phone comes first.** Books and notes are in SQLite (`src/data/store.ts`) and every screen reads from there.
   Nothing needs internet but getting a book and backing up. What is being typed is kept too.
+- **Signing in** with Google comes once, right after the splash (`app/(tabs)/_layout.tsx` sends to `app/sign-in.tsx`), then the
+  welcome lesson. The screen begins with the splash's last picture and moves on from it. It ends with "Your notes are safe", or for
+  people without a place "Your notes stay on this phone"; later the account page says which. `src/data/google.ts` opens the
+  notes server in the phone's browser, so it works in Expo Go too. Google does not lead back to a server at a home address: on a phone
+  try it with `npm run live mobile`, or go on without signing in, which only a development build offers.
+- **Only people with a place are backed up** (`session.cloud`, see `apps/notes-api/README.md`); the account page tells the others that
+  their notes are on this phone only. `owner` in `meta` says whose notes these are, so that another account cannot take them in.
 - **Backup** (`src/data/sync.ts`) sends what changed and takes in what is new. A note changed on two phones is kept twice;
   teachers added on two phones are put together. Update the notes server before the app: an older one does not keep `also`, and the
   phone holds such notes back until it does.

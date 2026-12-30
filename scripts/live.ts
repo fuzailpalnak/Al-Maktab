@@ -107,9 +107,9 @@ async function setup(): Promise<void> {
   else await copy(here.books, owner, "books");
 
   run("node", ["apps/notes-api/src/setup.ts"], { ALMAKTAB_NOTES_ADMIN_URL: admin, ALMAKTAB_NOTES_DATABASE_URL: live.notes() });
-  const people = (url: string) => on(url, async (db) => Number((await db.query("SELECT count(*) AS n FROM users")).rows[0].n));
-  if (await people(live.notes())) console.log("notes: already live, left as they are");
-  else if (await people(here.notes)) await copy(here.notes, live.notes(), "notes", ["--data-only", "--exclude-table=schema_migrations"]);
+  const accounts = (url: string) => on(url, async (db) => Number((await db.query("SELECT count(*) AS n FROM users")).rows[0].n));
+  if (await accounts(live.notes())) console.log("notes: already live, left as they are");
+  else if (await accounts(here.notes)) await copy(here.notes, live.notes(), "notes", ["--data-only", "--exclude-table=schema_migrations"]);
   else console.log("notes: ready, and empty like the ones here");
   await check();
 }
@@ -125,6 +125,17 @@ async function check(): Promise<void> {
   await on(live.notes(), async (db) => {
     const { rows: [r] } = await db.query(`SELECT (SELECT count(*) FROM users) AS people, (SELECT count(*) FROM notes WHERE NOT deleted) AS notes, (${size}) AS size`);
     console.log(`notes: ${r.people} accounts, ${r.notes} notes, ${r.size} of 1 GB`);
+  });
+}
+
+/** Who uses the app, those who joined first on top, and how much room each takes. */
+async function people(): Promise<void> {
+  await on(live.notes(), async (db) => {
+    const { rows } = await db.query<{ name: string; email: string; cloud: boolean; joined: string; seen: string; notes: string; size: string }>(`
+      SELECT u.name, u.email, u.cloud, u.created_at::date::text AS joined, u.seen_at::date::text AS seen, count(n.id) FILTER (WHERE NOT n.deleted) AS notes, pg_size_pretty(coalesce(sum(pg_column_size(n.*)), 0)) AS size
+        FROM users u LEFT JOIN notes n ON n.user_id = u.id GROUP BY u.id ORDER BY u.id`);
+    console.table(rows.map((r) => ({ name: r.name, email: r.email, joined: r.joined, "last seen": r.seen, notes: r.cloud ? `${r.notes} in the cloud, ${r.size}` : "on the phone only" })));
+    console.log(`${rows.length} people, ${rows.filter((r) => r.cloud).length} with a place in the cloud`);
   });
 }
 
@@ -164,10 +175,11 @@ const [command, ...rest] = process.argv.slice(2);
 try {
   if (command === "setup") await setup();
   else if (command === "check") await check();
+  else if (command === "people") await people();
   else if (command === "backup") await backup();
   else if (command === "extractor" && rest.length) extractor(rest);
   else if (command === "mobile") mobile();
-  else throw new Stop("npm run live setup | check | backup | extractor <command> | mobile");
+  else throw new Stop("npm run live setup | check | people | backup | extractor <command> | mobile");
 } catch (error) {
   // Database errors are shown by their message only: the full error can carry the connection.
   console.error(error instanceof Error ? error.message || (error as { code?: string }).code : error);

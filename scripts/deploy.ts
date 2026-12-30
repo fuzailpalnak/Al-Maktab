@@ -4,17 +4,17 @@ import { resolve } from "node:path";
 import { build } from "esbuild";
 import { google } from "./google.ts";
 import { ask, call, ready, run } from "./run.ts";
-import { need, remember, root, Stop } from "./settings.ts";
+import { need, NOTES_SECRETS, NOTES_SETTINGS, remember, root, Stop } from "./settings.ts";
 
 const REGION = "sin1"; // Singapore, beside the databases
 const VERCEL = ["--yes", "vercel@69.10.0"];
 
-interface Backend { name: string; app: string; variable: string; remembered: string; settings: Record<string, string> }
+interface Backend { name: string; app: string; variables: string[]; remembered: string; settings: Record<string, string> }
 const BACKENDS: Backend[] = [
-  { name: "almaktab-library", app: "apps/api", variable: "ALMAKTAB_API_DATABASE_URL", remembered: "LIVE_LIBRARY_URL",
+  { name: "almaktab-library", app: "apps/api", variables: ["ALMAKTAB_API_DATABASE_URL"], remembered: "LIVE_LIBRARY_URL",
     settings: { ALMAKTAB_API_FILES_ROOT: "none", ALMAKTAB_API_DOCS: "false", ALMAKTAB_API_DB_POOL_MAX: "5" } },
-  { name: "almaktab-notes", app: "apps/notes-api", variable: "ALMAKTAB_NOTES_DATABASE_URL", remembered: "LIVE_NOTES_URL",
-    settings: { ALMAKTAB_NOTES_TRUST_PROXY: "1", ALMAKTAB_NOTES_DB_POOL_MAX: "5" } },
+  { name: "almaktab-notes", app: "apps/notes-api", variables: NOTES_SECRETS, remembered: "LIVE_NOTES_URL",
+    settings: { ALMAKTAB_NOTES_TRUST_PROXY: "1", ALMAKTAB_NOTES_DB_POOL_MAX: "5", ...NOTES_SETTINGS } },
 ];
 
 /** One file with the whole backend, in the folders Vercel takes as they are (its Build Output API). Answers with the folder. */
@@ -38,12 +38,13 @@ async function pack({ name, app, settings }: Backend): Promise<string> {
 
 async function backends(): Promise<void> {
   if (!ask("npx", [...VERCEL, "whoami"])) throw new Stop("Sign in to Vercel first: npx vercel login");
+  for (const { variables } of BACKENDS) variables.forEach(need); // all of it, before the first one goes out
   for (const backend of BACKENDS) {
-    const { name, variable, remembered } = backend, project = ["--project", name];
-    const value = need(variable), folder = await pack(backend);
+    const { name, variables, remembered } = backend, project = ["--project", name];
+    const values = variables.map(need), folder = await pack(backend);
     if (!ask("npx", [...VERCEL, "project", "inspect", name])) run("npx", [...VERCEL, "project", "add", name]);
     // Handed over on stdin, so that the password shows nowhere; Vercel never shows it again either.
-    run("npx", [...VERCEL, "env", "add", variable, "--environment", "production", "--sensitive", "--force", "--yes", ...project], value);
+    for (const [i, variable] of variables.entries()) run("npx", [...VERCEL, "env", "add", variable, "--environment", "production", "--sensitive", "--force", "--yes", ...project], values[i]);
     const sent = call("npx", [...VERCEL, "deploy", "--prebuilt", "--prod", "--yes", ...project], undefined, false, folder);
     if (sent.status !== 0) throw new Stop(`${name} was not taken by Vercel:\n${sent.stderr}`);
     const url = await address(name, sent.stdout);

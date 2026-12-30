@@ -7,9 +7,9 @@ import { useStored } from "../data/use.tsx";
 import { Fade, Icon, Star, T } from "./parts.tsx";
 import { color } from "./theme.ts";
 
-const TABS = [{ name: "index", label: "Books", icon: "book" }, { name: "notes", label: "Notes", icon: "note" }, { name: "revise", label: "Revise", icon: "cards" }, { name: "search", label: "Search", icon: "search" }] as const;
+const TABS = [{ name: "index", label: "Books", icon: "book" }, { name: "notes", label: "Notes", icon: "note" }, { name: "revise", label: "Revise", icon: "cards" }] as const;
 
-/** Four places, and a star that goes to the one you are in. Not there before the first book: nothing is in the others. */
+/** Three places, and a star that goes to the one you are in. Not there before the first book: nothing is in the others. */
 export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets(), [width, setWidth] = useState(0);
   const books = useStored((s) => s.shelf(), []);

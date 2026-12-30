@@ -1,7 +1,7 @@
 import { Pressable, View } from "react-native";
 import type { Note } from "../study/model.ts";
 import { stamp, under } from "../study/names.ts";
-import { Icon, Slips, T } from "./parts.tsx";
+import { Icon, Slip, T } from "./parts.tsx";
 import { TeacherStars } from "./teachers.tsx";
 import { useColor } from "./theme.ts";
 
@@ -16,7 +16,7 @@ export function NoteMeta({ note, book, onTeachers }: Props) {
   return (
     <View style={{ paddingTop: 8, gap: 6 }}>
       {onTeachers ? <Pressable accessibilityRole="button" accessibilityLabel={`${names}. Change or add a teacher`} onPress={onTeachers} style={({ pressed }) => ({ minHeight: 44, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>{lines}</Pressable> : lines}
-      {!!book && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Slips books={[note.bookId]} /><T as="small" tone={color.soft} numberOfLines={1} style={{ flex: 1 }}>{book}</T></View>}
+      {!!book && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Slip book={note.bookId} /><T as="small" tone={color.soft} numberOfLines={1} style={{ flex: 1 }}>{book}</T></View>}
     </View>
   );
 }

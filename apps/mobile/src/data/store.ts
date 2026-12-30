@@ -1,7 +1,7 @@
 import type { Book, StudyBook, Title } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
-import { kindsOf, ownText, rowsOf, targetOf, type Kind, type Note, type Row, type Teacher } from "../study/model.ts";
-import { sameName, textName, titleOf } from "../study/names.ts";
+import { isSection, kindsOf, ownText, rowsOf, targetOf, type Note, type Row, type Teacher } from "../study/model.ts";
+import { plainTitle, sameName, textName } from "../study/names.ts";
 import type { Database, Sql, Value } from "./sql.ts";
 
 export interface ShelfBook extends Pick<Book, "id" | "title" | "name" | "author" | "edition"> { notes: number; /** Those its notes are under */ teachers: string[]; /** On the same texts, written in other books */ linked: number }
@@ -14,13 +14,10 @@ export interface Last { bookId: number; far?: number }
 export interface Resume { book: ShelfBook; far: number }
 /** A lesson still goes on when the book was left for less than this, on the same day. */
 const PAUSE = 3 * 3_600_000;
-/** A text of a book found by its words; `row` is where the reader opens. */
-export interface Passage { bookId: number; row: string; no: string; lang: string; text: string }
-/** A text with notes, as it is listed: without its book open. */
-export interface NotedText {
-  target: string; /** None while no book on this phone has the text */ kinds: Kind[]; name: string; lang: string; text: string;
-  notes: number; /** Those the notes were written in */ books: number[]; /** Of the newest note */ at: number;
-}
+/** The notes on one text that were written in one book, as they are listed. */
+export interface InBook { bookId: number; /** Null while the book is not on this phone */ name: string | null; notes: number; /** The newest of them, or the newest that has the words searched for */ note: string }
+/** A text or a title with notes, as it is listed: without its book open. */
+export interface NotedText { target: string; name: string; lang: string; text: string; /** The one noted in last first */ books: InBook[]; /** Of the newest note */ at: number }
 /** One text to remember, and the book to show it from. */
 export interface ToRevise { target: string; bookId: number }
 
@@ -92,31 +89,25 @@ export class Store {
     this.changed();
   }
   async #index(sql: Sql, book: StudyBook): Promise<void> {
-    const rows = rowsOf(book).map(({ key, section, unit }, at): Value[] => {
-      const { no, script, roman } = titleOf(section.title), text = unit ? (unit.lines.filter((l) => !l.quiet)[0] ?? unit.lines[0])?.text ?? "" : script?.text ?? roman;
-      const all = unit ? [...unit.lines, ...unit.translations].map((l) => l.text) : [script?.text ?? "", roman];
-      return [book.id, at, key, no, unit?.lang ?? script?.lang ?? "en", text.split(" ").slice(0, 12).join(" "), fold(all.join(" "))];
-    }).filter((r) => r[6]);
-    await sql.run("DELETE FROM passages WHERE book_id = ?", book.id);
-    for (let i = 0; i < rows.length; i += 100) {
-      const some = rows.slice(i, i + 100);
-      await sql.run(`INSERT INTO passages (book_id, at, row, no, lang, text, search) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
+    const texts = new Map<string, { name: string; lang: string; text: string; search: string }>();
+    for (const { section, unit, title, words, lang } of rowsOf(book)) {
+      const key = unit?.key ?? section.key, first = texts.get(key);
+      const search = fold(unit ? [...unit.lines, ...unit.translations].map((l) => l.text).join(" ") : `${title.script?.text ?? ""} ${title.roman}`);
+      // a text can stand twice in a book: listed as it stands first, like on its own page, and found by either
+      if (first) first.search += ` ${search}`;
+      else texts.set(key, { name: unit ? textName(unit, kindsOf(unit)) : "Title", lang, text: unit ? ownText(unit).split(" ").slice(0, 40).join(" ") : words.join(" "), search });
     }
-    const texts = new Map(book.sections.flatMap((s) => s.units).map((u): [string, Value[]] => {
-      const kinds = kindsOf(u);
-      return [u.key, [u.key, book.id, kinds.join(" "), textName(u, kinds), u.lang, ownText(u).split(" ").slice(0, 40).join(" ")]];
-    }));
     await sql.run("DELETE FROM texts WHERE book_id = ?", book.id);
-    const all = [...texts.values()];
+    const all = [...texts].map(([key, t]): Value[] => [key, book.id, t.name, t.lang, t.text, t.search]);
     for (let i = 0; i < all.length; i += 100) {
       const some = all.slice(i, i + 100);
-      await sql.run(`INSERT INTO texts (key, book_id, kinds, name, lang, text) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
+      await sql.run(`INSERT INTO texts (key, book_id, name, lang, text, search) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
     }
   }
-  /** Books that were on the phone before their texts could be searched and listed. */
+  /** Books that were on the phone before their texts and titles could be searched and listed. */
   async indexOld(): Promise<void> {
     let some = false;
-    for (const { id } of await this.db.all<{ id: number }>("SELECT id FROM books WHERE id NOT IN (SELECT book_id FROM passages)")) {
+    for (const { id } of await this.db.all<{ id: number }>("SELECT id FROM books WHERE id NOT IN (SELECT book_id FROM texts)")) {
       const book = await this.book(id);
       if (book) { await this.db.transaction((sql) => this.#index(sql, book)); some = true; }
     }
@@ -126,13 +117,6 @@ export class Store {
   async withoutPlaces(): Promise<number[]> {
     return (await this.db.all<{ id: number }>(`SELECT id FROM books WHERE instr(data, '"footnotes":[{') > 0 AND instr(data, '"word":') = 0`)).map((r) => r.id);
   }
-  /** Texts in the books on this phone, by words of the text or of its translations. */
-  async find(typed: string, limit = 40): Promise<Passage[]> {
-    const words = fold(typed).split(" ").filter(Boolean);
-    if (!words.length) return [];
-    return this.db.all<Passage>(`SELECT book_id AS bookId, row, no, lang, text FROM passages WHERE ${words.map(() => "instr(search, ?) > 0").join(" AND ")} ORDER BY book_id, at LIMIT ?`, ...words, limit);
-  }
-
   async book(id: number): Promise<StudyBook | null> {
     const row = await this.db.get<{ data: string }>("SELECT data FROM books WHERE id = ?", id);
     return row && (JSON.parse(row.data) as StudyBook);
@@ -199,15 +183,13 @@ export class Store {
     await this.remember(`lessons:${bookId}`, { ...await this.#lessons(bookId), [notebookId]: this.#now() });
   }
   /**
-   * Under whom the book opens for taking notes, or null when that has to be asked: there is nobody yet, or there are
-   * several and this is not the lesson that was left a moment ago. Yesterday's teacher is never taken for today's.
+   * Whose lesson goes on when the app comes back to an open book, or null when that has to be asked again: it was left hours
+   * ago or on another day. Yesterday's teacher is never taken for today's, not even the only one: today's may be a new one.
    */
   async lesson(bookId: number): Promise<string | null> {
-    const teachers = await this.teachers(bookId);
-    if (teachers.length < 2) return teachers[0]?.id ?? null;
     const [id, at] = Object.entries(await this.#lessons(bookId)).sort((a, b) => b[1] - a[1])[0] ?? ["", 0], now = this.#now();
     const goesOn = now - at < PAUSE && now >= at && new Date(now).toDateString() === new Date(at).toDateString();
-    return goesOn ? teachers.find((t) => t.ids.includes(id))?.id ?? null : null;
+    return goesOn ? (await this.teachers(bookId)).find((t) => t.ids.includes(id))?.id ?? null : null;
   }
 
   // --- notes ---
@@ -222,28 +204,46 @@ export class Store {
     const names = await this.#names();
     return (await this.db.all<NoteRow>(`${NOTE} WHERE n.deleted = 0 ${which}`, ...params)).map((r) => toNote(r, names));
   }
-  async search(typed: string, limit = 100): Promise<Note[]> {
-    const words = fold(typed).split(" ").filter(Boolean);
-    if (!words.length) return [];
-    return this.#notes(`AND ${words.map(() => "instr(n.search, ?) > 0").join(" AND ")} ORDER BY n.created_at DESC LIMIT ?`, ...words, limit);
-  }
-
-  async latest(limit = 20): Promise<Note[]> {
-    return this.#notes(`ORDER BY n.created_at DESC LIMIT ?`, limit);
-  }
-
   // --- all notes on one text ---
 
-  /** Every text with notes, the one noted last on top. Titles are not texts: notes on them stay with their book. */
-  async notedTexts(): Promise<NotedText[]> {
-    const rows = await this.db.all<Omit<NotedText, "kinds" | "books"> & { kinds: string; books: string }>(`
-      SELECT g.target, g.notes, g.books, g.at, coalesce(t.kinds, '') AS kinds, coalesce(t.name, 'Text') AS name, coalesce(t.lang, 'ar') AS lang, coalesce(t.text, g.heading) AS text
-        FROM (SELECT n.target, count(*) AS notes, group_concat(DISTINCT n.book_id) AS books, max(n.created_at) AS at, n.heading
-                FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0
-               WHERE n.deleted = 0 AND n.target NOT LIKE 's:%' GROUP BY n.target) g
-        LEFT JOIN texts t ON t.key = g.target AND t.book_id = (SELECT min(book_id) FROM texts WHERE key = g.target)
-       ORDER BY g.at DESC, g.target`);
-    return rows.map((r) => ({ ...r, kinds: r.kinds.split(" ").filter(Boolean) as Kind[], books: r.books.split(",").map(Number).sort((a, b) => a - b) }));
+  /**
+   * Every text and title with notes, the one noted last on top, and under it each book it was noted in. With words `typed`
+   * it is the same list, only shorter: a text stays when a note on it has all of them, in the note, its text, the name of
+   * its teacher or that of its book.
+   */
+  async notedTexts(typed = ""): Promise<NotedText[]> {
+    const from = "FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 WHERE n.deleted = 0";
+    // of each group SQLite takes the other columns from the row that has the max()
+    const groups = await this.db.all<{ target: string; bookId: number; notes: number; at: number; note: string; heading: string }>(
+      `SELECT n.target, n.book_id AS bookId, count(*) AS notes, max(n.created_at) AS at, n.body AS note, n.heading ${from} GROUP BY n.target, n.book_id ORDER BY at DESC, n.target`);
+    const books = new Map((await this.db.all<{ id: number; title: string; name: string }>("SELECT id, title, name FROM books")).map((b) => [b.id, { ...b, title: JSON.parse(b.title) as Title }]));
+    const found = await this.#having(fold(typed).split(" ").filter(Boolean), [...books.values()], from);
+    const texts = new Map((await this.db.all<{ key: string; name: string; lang: string; text: string }>(
+      "SELECT key, name, lang, text, min(book_id) FROM texts WHERE key IN (SELECT target FROM notes WHERE deleted = 0) GROUP BY key")).map((t) => [t.key, t]));
+    const list = new Map<string, NotedText>();
+    for (const { target, bookId, notes, at, note, heading } of groups) {
+      if (found && !found.has(target)) continue;
+      const book = books.get(bookId), one: InBook = { bookId, name: book ? plainTitle(book.title, book.name) : null, notes, note: found?.get(target)!.get(bookId) ?? note }, there = list.get(target);
+      if (there) { there.books.push(one); continue; }
+      const title = isSection(target), { name, lang, text } = texts.get(target) ?? { name: title ? "Title" : "Text", lang: !/\p{Script=Arabic}/u.test(heading) ? "en" : title ? "ur" : "ar", text: heading };
+      list.set(target, { target, name, lang, text, books: [one], at });
+    }
+    return [...list.values()];
+  }
+  /** By text and book, the note that has all these words. One that says them itself goes before one whose text does. Null without words. */
+  async #having(words: string[], books: { id: number; title: Title; name: string }[], from: string): Promise<Map<string, Map<number, string>> | null> {
+    if (!words.length) return null;
+    const names = [...await this.#names()].map(([id, name]) => ({ id, name: fold(name) })), titles = books.map((b) => ({ id: b.id, name: fold([b.name, b.title.ur, b.title.ar, b.title.roman].join(" ")) }));
+    const having = (all: { id: Value; name: string }[], word: string) => JSON.stringify(all.filter((x) => x.name.includes(word)).map((x) => x.id));
+    const own = `(instr(n.search, ?) > 0 OR n.book_id IN (SELECT value FROM json_each(?)) OR n.notebook_id IN (SELECT value FROM json_each(?))
+      OR n.also <> '[]' AND EXISTS (SELECT 1 FROM json_each(n.also) WHERE value IN (SELECT value FROM json_each(?))))`;
+    const every = (test: string) => words.map(() => test).join(" AND ");
+    const params = words.map((w): Value[] => { const teachers = having(names, w); return [w, having(titles, w), teachers, teachers]; });
+    const rows = await this.db.all<{ target: string; bookId: number; note: string }>(`SELECT n.target, n.book_id AS bookId, n.body AS note, max(n.created_at + CASE WHEN ${every(own)} THEN 1e14 ELSE 0 END)
+      ${from} AND ${every(`(${own} OR n.target IN (SELECT key FROM texts WHERE instr(search, ?) > 0))`)} GROUP BY n.target, n.book_id`, ...params.flat(), ...words.flatMap((w, i) => [...params[i]!, w]));
+    const found = new Map<string, Map<number, string>>();
+    for (const { target, bookId, note } of rows) found.set(target, (found.get(target) ?? new Map<number, string>()).set(bookId, note));
+    return found;
   }
   /** Every note on one text, whichever book it was written in. */
   async notesOn(target: string): Promise<Note[]> {
@@ -280,6 +280,18 @@ export class Store {
   /** Kept as a deleted row, so that it can be brought back and other phones hear of it. */
   async setDeleted(id: string, deleted: boolean): Promise<void> {
     await this.db.run("UPDATE notes SET deleted = ?, updated_at = ?, dirty = 1 WHERE id = ?", deleted ? 1 : 0, this.#now(), id);
+    this.changed();
+  }
+  /**
+   * All notes written in a book, for good, under every teacher. Only a mark of each stays, without its words: it takes them off
+   * the server and off other phones too. Notes on the same texts that were written in other books stay.
+   */
+  async deleteNotesIn(bookId: number): Promise<void> {
+    await this.db.transaction(async (sql) => {
+      await sql.run(`UPDATE notes SET deleted = 1, quote = '', heading = '', body = '', search = '', updated_at = ?, dirty = 1
+        WHERE book_id = ? AND (deleted = 0 OR body <> '')`, this.#now(), bookId);
+      await sql.run("DELETE FROM meta WHERE key IN (?, ?)", `draft:b${bookId}`, `study:${bookId}`);
+    });
     this.changed();
   }
 

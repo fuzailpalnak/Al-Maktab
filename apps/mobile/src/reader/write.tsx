@@ -85,7 +85,7 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
       if (s !== "active") { if (!away) { away = true; void mark(); } return; }
       if (!away) return;
       away = false;
-      void store.lesson(book.id).then((goesOn) => { if (!goesOn && state.current.teachers.length > 1 && !state.current.body.trim()) { setChosen(null); setEditing(null); setPick("lesson"); } else void mark(); });
+      void store.lesson(book.id).then((goesOn) => { if (!goesOn && !state.current.body.trim()) { setChosen(null); setEditing(null); setPick("lesson"); } else void mark(); });
     });
     return () => { app.remove(); void mark().finally(() => store.changed()); };
   }, [store, book.id]);
@@ -196,7 +196,7 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
     setBody(""); setOwn(null); setChosen(null); setDeleted(null); setSaved({ id, names: nameOf(who) });
   };
 
-  const hint = !!stored && !notes.length && !saved && !deleted;
+  const hint = !!stored && !saved && !deleted;
   const activeSection = bar && row ? row.section.key : null;
 
   if (contents) return <Contents book={book} rows={rows} on={on} here={here?.key} onClose={() => setContents(false)} onOpen={(i) => { comeBackTo(i); close(); setContents(false); }} />;
@@ -221,7 +221,7 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
               <Button look="bare" onPress={() => { void store.setDeleted(saved.id, true); setSaved(null); }}>Undo</Button>
             </Animated.View>}
             {deleted && <Undo id={deleted} onDone={() => setDeleted(null)} />}
-            {hint && <T as="small" style={{ textAlign: "center", paddingBottom: 12 }}>Tap a word of a text or a title, or slide across a few</T>}
+            {hint && <View style={{ pointerEvents: "none" }}><T as="strong" style={{ textAlign: "center", lineHeight: 24, paddingHorizontal: 12, paddingBottom: 12 }}>Tap on a word or slide across a text or a title to take a note</T></View>}
           </View>}
         </View>
 
@@ -233,7 +233,6 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
                 <T as="smallStrong" tone={color.accent}>{editing ? "Edit note" : whole ? `Whole ${nounOf(row.unit)}` : chosen!.words!.from === chosen!.words!.to ? "Word" : "Phrase"}</T>
                 <Quote text={quote} lang={row.lang} />
               </View>
-              {!whole && !editing && <Button onPress={() => choose({ row: chosen!.row, words: null })}>{`Whole ${nounOf(row.unit)}`}</Button>}
               {editing && <Button look="bare" tone={color.accent} onPress={() => { void store.setDeleted(editing, true); setDeleted(editing); setBody(""); setEditing(null); setChosen(null); }}>Delete</Button>}
               <IconButton icon="close" label="Close" fill="transparent" tone={color.soft} style={{ marginRight: -12 }} onPress={close} />
             </View>

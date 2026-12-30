@@ -1,6 +1,6 @@
-import { Redirect, useRouter } from "expo-router";
+import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSync } from "../src/data/backup.tsx";
 import { useSignIn } from "../src/data/sign-in.ts";
@@ -19,7 +19,7 @@ export default function Account() {
   return owner ? <Page /> : <Redirect href="/sign-in" />;
 }
 function Page() {
-  const router = useRouter(), insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets();
   const { sync, owner, session, busy, error, at } = useSync();
   const waiting = useStored(() => sync.waiting(), [at]), notes = useStored(() => sync.notes(), [at]) ?? 0;
   const books = useStored(async (s) => (await s.shelf()).filter((b) => b.notes).length, []) ?? 0;
@@ -33,13 +33,13 @@ function Page() {
   };
   const safe = cloud && !busy && !waiting && !error && !!at, all = notes ? count(notes, "note") : "No notes yet";
   const when = at ? `${day(at) === day(Date.now()) ? "today" : day(at)} at ${new Date(at).toTimeString().slice(0, 5)}` : "";
-  const [icon, title, sub]: [IconName, string, string] = !cloud ? ["phone", "On this phone only", notes ? `${all} in ${count(books, "book")}` : all]
+  const [icon, title, sub]: [IconName, string, string] = !cloud ? ["phone", "Saved on this phone", notes ? `${all} in ${count(books, "book")}` : all]
     : safe ? ["check", "Backed up", notes ? `${all}, ${when}` : all]
       : ["cloud", busy ? "Backing up…" : "Not all backed up", waiting ? `${count(waiting, "note")} waiting` : all];
   return (
     <Screen wash="plain">
       <Header />
-      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingBottom: 8 }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
         <T as="hero" accessibilityRole="header">Your account</T>
         {!!owner?.email && <T tone={color.soft} style={{ paddingTop: 4 }}>{session?.email ?? owner.email}</T>}
         <View accessible accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 16, marginTop: 28, marginBottom: 24, padding: 20, borderRadius: 24, backgroundColor: color.card, boxShadow: "0 12px 32px rgba(90,40,24,0.08)" }}>
@@ -50,7 +50,10 @@ function Page() {
           {!!error && <T tone={color.accent} style={{ paddingBottom: 12 }}>{error}</T>}
           <T tone={color.soft} style={{ paddingBottom: 24 }}>Sign in on another phone with this Google account, and your books and notes are there.</T>
           <Button look="main" big busy={busy} onPress={() => void sync.run()}>{busy ? "Backing up…" : "Back up now"}</Button>
-        </> : session ? <T tone={color.soft}>If you lose this phone or remove the app, these notes are gone. A paid plan with backup will follow, and the app will tell you.</T>
+        </> : session ? <>
+          <T tone={color.soft}>Your notes are here every time you open the app. Keep it installed, as this is where they live.</T>
+          <T tone={color.soft} style={{ paddingTop: 16 }}>Online backup is on its way, as an optional plan. We will tell you here when it opens.</T>
+        </>
           : <>
             <T tone={color.soft} style={{ paddingBottom: 24 }}>{owner?.email ? "You are signed out. Your notes are still here; sign in with the same account to go on." : "You have not signed in yet."}</T>
             <GoogleButton framed onPress={signIn.press} busy={signIn.working} />
@@ -65,9 +68,6 @@ function Page() {
           <Button look="bare" onPress={() => setDeleting(false)}>Keep it</Button>
         </View> : <Button look="bare" style={{ alignSelf: "flex-start", marginLeft: -8 }} onPress={() => setDeleting(true)}>Delete my account</Button>)}
       </ScrollView>
-      <Pressable accessibilityRole="button" onPress={() => router.push("/welcome")} style={{ flexDirection: "row", alignItems: "center", minHeight: 64, marginHorizontal: 24, marginBottom: insets.bottom, borderTopWidth: 1, borderTopColor: color.line }}>
-        <T as="strong" style={{ flex: 1 }}>How to take notes</T><Icon name="next" />
-      </Pressable>
     </Screen>
   );
 }

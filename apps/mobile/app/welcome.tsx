@@ -13,7 +13,7 @@ import { color, script } from "../src/ui/theme.ts";
 
 const TITLE = wordsOfLine(LESSON_TITLE), WORDS = [...wordsOf(LESSON), ...TITLE], TEXT = WORDS.length - TITLE.length;
 
-/** The first screen after signing in: what the app is for, tried out on a hadith. Also opened again from the account page. */
+/** The first screen after signing in: what the app is for, tried out on a hadith. Also opened again from the help page. */
 export default function Welcome() {
   const insets = useSafeAreaInsets(), enter = useEnter();
   const books = useStored((s) => s.shelf(), []), [tried, setTried] = useState<number | null>(null);

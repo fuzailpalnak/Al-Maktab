@@ -135,6 +135,8 @@ const ICONS = {
   note: "M6 3h9l4 4v14H6zM15 3v4h4M9.5 12h6M9.5 16h6",
   phone: "M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3zM11 18h2",
   cloud: "M7 18.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.6a4 4 0 0 1-.5 7.9z",
+  help: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.4 9.6a2.6 2.6 0 1 1 3.8 2.3c-.8.4-1.2.9-1.2 1.8M12 16.8v.1",
+  bin: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
   person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6",
 };
 export type IconName = keyof typeof ICONS;
@@ -215,10 +217,8 @@ export function Spine({ id, small }: { id: number; small?: boolean }) {
   );
 }
 
-/** Which books, by the colours of their covers. */
-export function Slips({ books }: { books: number[] }) {
-  return <View style={{ flexDirection: "row", gap: 3 }}>{books.slice(0, 6).map((id) => <View key={id} style={{ width: 12, height: 17, borderRadius: 3, borderTopLeftRadius: 1, borderBottomLeftRadius: 1, backgroundColor: coverOf(id)[1] }} />)}</View>;
-}
+/** A book, by the colour of its cover. */
+export const Slip = ({ book }: { book: number }) => <View style={{ width: 12, height: 17, borderRadius: 3, borderTopLeftRadius: 1, borderBottomLeftRadius: 1, backgroundColor: coverOf(book)[1] }} />;
 
 export function Panel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[{ borderRadius: 28, overflow: "hidden" }, style]}><Surface tones={night} /><Pattern opacity={0.14} />{children}</View>;

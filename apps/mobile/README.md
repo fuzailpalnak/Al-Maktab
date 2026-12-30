@@ -17,17 +17,17 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 - **A note hangs on a text, not on a page.** Every verse, hadith and saying has a permanent key (`t:…`) that is the
   same in every book that prints it; other paragraphs (`p:…`) and sections (`s:…`) have keys in their own book. So a
   note shows wherever its text stands, and stays when a book is extracted again.
-- **Taking a note** is the same everywhere: tap a word of a text or of a title, or slide across a few; "Whole text" or
-  "Whole section" in the writing bar takes in all of it. Nothing on the page itself is a button for notes.
-  `app/welcome.tsx` and the hint in the reader teach this: change them together with it.
+- **Taking a note** is the same everywhere: tap a word of a text or of a title, or slide across them, from first to last for
+  all of it. Nothing on the page itself is a button for notes.
+  `app/welcome.tsx`, the hint in the reader and the help pages teach this: change them together with it.
 - **Part of a text** is stored as word numbers and the words themselves. `locate` in `src/study/model.ts` finds them
   again in another book's printing.
 - **Two ways into a book**, chosen on its cover (`app/(tabs)/index.tsx`), never inside it: the pencil to take notes, the open book
   to study. Both show the book through `app/read/[id].tsx`; its address says how: `study` to study, `at` for a place, `notebook`
   for the teacher whose lesson it is, `only` to study one teacher, `cover` for the opening cover.
 - **Whose lesson it is** is asked before a book opens for notes. Every way in goes through `useTakeNotes` (`src/ui/take-notes.tsx`):
-  never push `/read/…` for taking notes yourself. `lesson` in the store says when not to ask: only one teacher, or left for less
-  than three hours on the same day. The reader asks again when the app comes back after that.
+  never push `/read/…` for taking notes yourself. It asks every time, also when there is only one teacher. An open book asks again
+  when the app comes back to it after three hours or on another day (`lesson` in the store).
 - **Teachers.** A teacher of a book is a row in `notebooks` (older apps made several for one name: `Teacher.ids`). A note stands in
   `notebook_id` and in those listed in `also`. A name with a small arrow can be tapped to change it or to add another
   (`src/ui/choose-teacher.tsx`). "Also" while writing is for that one note; the next goes to the teacher of the lesson again.
@@ -48,12 +48,16 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   These come from `created_at` and the notebooks, so older notes have them too, and they are backed up.
 - **Footnotes** have their number after the word they explain (`word` in the library's answer) and open right under the
   text. Books saved before the library knew the word are fetched again when the app starts (`fetchPlaces`).
-- **Notes** (`app/(tabs)/notes.tsx`) lists every text with notes once, however many books print it; `app/text/[key].tsx` shows
-  one with all notes on it, and those on a word when it is tapped. Notes on titles are left out on purpose. What a text
-  is (verse, hadith, saying) is in the table `texts`, made together with `passages`. The library marks only verses; the rest is
-  told by the words (`kindsOf` in `src/study/model.ts`), so a text can stand under the wrong filter, but never outside "All".
-- **Search** goes through the notes and the texts of the books on the phone. Those texts are in the table `passages`,
-  made from the book whenever it is saved (`#index` in `src/data/store.ts`).
+- **Notes** (`app/(tabs)/notes.tsx`) lists every text and title with notes once, however many books print it, and under it each
+  book it was noted in, by name, with a note from there. `app/text/[key].tsx` shows one with all notes on it, book by book, and
+  those on a word when it is tapped. What a text is called comes from the table `texts`, made from the book whenever it is saved
+  (`#index` in `src/data/store.ts`). The library marks only verses; the rest is told by the words (`kindsOf` in `src/study/model.ts`).
+- **Search** is that same list, only shorter (`notedTexts` with words): it looks in the notes, their texts and translations, and the
+  names of teachers and books. Texts without notes are not searched.
+- **Deleting a book's notes** (the bin on its cover) goes through `useDeleteNotes` (`src/ui/delete-notes.tsx`), which always asks.
+  `deleteNotesIn` empties the notes and keeps only a mark of each, so that the next backup empties them on the server and on other
+  phones too. A single note keeps its words when it is deleted, for "Undo"; the server drops them after 30 days.
+- **Help** (`app/help/`) is all in `src/study/help.ts`. It names buttons as the app does: change both together.
 - **Revising** goes in rounds of eight texts, from one book or all: never remembered first, then the longest ago
   (`round` in `src/data/store.ts`). When a text was remembered is kept on this phone only; it is not backed up.
 - **The first launch** shows `app/welcome.tsx` once, after signing in (`welcomed` in the `meta` table). The books page
@@ -62,7 +66,7 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   Nothing needs internet but getting a book and backing up. What is being typed is kept too.
 - **Signing in** with Google comes once, right after the splash (`app/(tabs)/_layout.tsx` sends to `app/sign-in.tsx`), then the
   welcome lesson. The screen begins with the splash's last picture and moves on from it. It ends with "Your notes are safe", or for
-  people without a place "Your notes stay on this phone"; later the account page says which. `src/data/google.ts` opens the
+  people without a place "Everything is ready for you"; later the account page says which. `src/data/google.ts` opens the
   notes server in the phone's browser, so it works in Expo Go too. Google does not lead back to a server at a home address: on a phone
   try it with `npm run live mobile`, or go on without signing in, which only a development build offers.
 - **Only people with a place are backed up** (`session.cloud`, see `apps/notes-api/README.md`); the account page tells the others that
@@ -73,7 +77,7 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 
 ## Layout
 
-`app/` the screens, by address; `app/(tabs)` the four behind the bar at the bottom. `src/reader/` a book open to write or to study. `src/study/` rules, pure. `src/data/` storage, servers, sync. `src/ui/` what things look
+`app/` the screens, by address; `app/(tabs)` the three behind the bar at the bottom. `src/reader/` a book open to write or to study. `src/study/` rules, pure. `src/data/` storage, servers, sync. `src/ui/` what things look
 like: colours, typefaces and sizes are all in `src/ui/theme.ts`.
 Inside the reader take colours from `useColor()`, never from `color`: only so do they follow the night page.
 

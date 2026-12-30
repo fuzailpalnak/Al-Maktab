@@ -50,6 +50,8 @@ export function when(at: number, now = Date.now()): string {
   const d = new Date(at), today = new Date(now), days = Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.getFullYear() === today.getFullYear() ? `${d.getDate()} ${MONTHS[d.getMonth()]}` : month(at);
 }
+/** Stands where the name of a book would, until the book has followed its notes. */
+export const AWAY = "A book not on this phone yet";
 /** Stands where a professor's name would, for someone who studies alone. */
 export const ALONE = "On my own";
 /** Two names in full; of more, the first and how many others. */

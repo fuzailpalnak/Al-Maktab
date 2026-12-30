@@ -18,6 +18,7 @@ import { openStore } from "../src/data/open.ts";
 import type { Store } from "../src/data/store.ts";
 import { StoreContext } from "../src/data/use.tsx";
 import { T } from "../src/ui/parts.tsx";
+import { AsksToDelete } from "../src/ui/delete-notes.tsx";
 import { AsksTeacher } from "../src/ui/take-notes.tsx";
 import { Teachers } from "../src/ui/teachers.tsx";
 import { Splash, SplashGone } from "../src/ui/splash.tsx";
@@ -45,14 +46,14 @@ export default function Layout() {
           <SplashGone value={gone}><StoreContext value={store}>
             <SyncContext value={sync}>
               <StatusBar style="dark" />
-              <Teachers><AsksTeacher>
+              <Teachers><AsksTeacher><AsksToDelete>
               <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper }, animation: "slide_from_right" }}>
                 <Stack.Screen name="(tabs)" options={{ animation: "fade" }} />
                 <Stack.Screen name="sign-in" options={{ animation: "fade", gestureEnabled: false }} />
                 <Stack.Screen name="welcome" options={{ animation: "fade" }} />
                 <Stack.Screen name="revise/[id]" options={{ animation: "slide_from_bottom" }} />
               </Stack>
-              </AsksTeacher></Teachers>
+              </AsksToDelete></AsksTeacher></Teachers>
             </SyncContext>
           </StoreContext></SplashGone>
         </KeyboardProvider>

@@ -71,7 +71,7 @@ function Red({ safe, working, problem, onPress, onSkip }: { safe: boolean; worki
   );
 }
 
-/** For everyone who has no place in the cloud: what they have, what they do not have, and what will come. Shown once. */
+/** For everyone who has no place in the cloud: what they have, where it is kept, and what will come. In calm words, but never as if there were a backup. Shown once. */
 function OnlyHere({ onDone }: { onDone: () => void }) {
   const insets = useSafeAreaInsets(), small = useWindowDimensions().height < 700; // what they must know stands higher then
   return (
@@ -79,13 +79,13 @@ function OnlyHere({ onDone }: { onDone: () => void }) {
       <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 }}>
         <Rise style={{ alignItems: "center", paddingBottom: small ? 16 : 24 }}><Phone size={small ? 0.45 : 1} /></Rise>
         <Rise after={80}>
-          <T as="hero" accessibilityRole="header">Your notes stay on this phone</T>
-          <T tone={color.soft} style={{ paddingTop: 12, paddingBottom: 20 }}>Read, take notes and revise as much as you like, also without internet.</T>
+          <T as="hero" accessibilityRole="header">Everything is ready for you</T>
+          <T tone={color.soft} style={{ paddingTop: 12, paddingBottom: 20 }}>Read, take notes and revise as much as you like, with or without internet.</T>
         </Rise>
-        <Rise after={160}><Fact icon="phone" title="They are only here">If you lose this phone or remove the app, your notes are gone.</Fact></Rise>
-        <Rise after={240}><Fact icon="cloud" title="Backup comes later">It is open to the first people who joined. A paid plan for everyone will follow, and the app will tell you.</Fact></Rise>
+        <Rise after={160}><Fact icon="phone" title="Your notes are saved on this phone">They are here every time you open the app. Keep it installed, as this is where your notes live.</Fact></Rise>
+        <Rise after={240}><Fact icon="cloud" title="Online backup is on its way">It will be an optional plan that also brings your notes to a new phone. We will tell you here when it opens.</Fact></Rise>
       </ScrollView>
-      <View style={{ paddingHorizontal: 24, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 16) + 8 }}><Button look="main" big onPress={onDone}>Go on</Button></View>
+      <View style={{ paddingHorizontal: 24, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 16) + 8 }}><Button look="main" big onPress={onDone}>Start with my first book</Button></View>
     </Screen>
   );
 }
@@ -102,7 +102,7 @@ const Phone = ({ size }: { size: number }) => (
     <Rect x={6} y={6} width={120} height={172} rx={22} fill={color.card} stroke={color.ink} strokeWidth={2.5} />
     <Path d="M54 18h24" stroke={color.ink} strokeWidth={2.5} strokeLinecap="round" />
     <G transform="translate(34 40) scale(0.64)"><Path d={STAR} fill={color.accent} /></G>
-    <G transform="translate(46.2 52.2) scale(0.397)"><Path d={STAR} fill={color.card} /></G>
+    <Path d="M54 73l8 8 16-17" stroke={color.onAccent} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" fill="none" />
     <Path d="M34 126h64M34 140h64M34 154h38" stroke={color.unlit} strokeWidth={5} strokeLinecap="round" />
   </Svg>
 );

@@ -12,7 +12,7 @@ export default function TabsLayout() {
   if (!owner) return <Redirect href="/sign-in" />; // everyone signs in once; after that nothing here needs internet
   return (
     <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, animation: "fade", sceneStyle: { backgroundColor: color.paper } }}>
-      <Tabs.Screen name="index" /><Tabs.Screen name="notes" /><Tabs.Screen name="revise" /><Tabs.Screen name="search" />
+      <Tabs.Screen name="index" /><Tabs.Screen name="notes" /><Tabs.Screen name="revise" />
     </Tabs>
   );
 }

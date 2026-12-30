@@ -91,6 +91,17 @@ const MIGRATIONS = [`
   INSERT OR IGNORE INTO meta (key, value)
     SELECT 'draft:b' || b.book_id, json_set(m.value, '$.who', json_array(b.id))
       FROM meta m JOIN notebooks b ON m.key = 'draft:' || b.id ORDER BY b.started_at DESC;
+`, `
+  -- titles are listed among the noted texts too, and a search looks only at what has notes: one table does for both
+  DROP TABLE passages;
+  DROP TABLE texts;                                            -- made again from books.data for the books already here
+  CREATE TABLE texts (
+    key TEXT NOT NULL, book_id INTEGER NOT NULL, name TEXT NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL,
+    search TEXT NOT NULL,                                      -- all of it and its translations, folded
+    PRIMARY KEY (key, book_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX texts_book ON texts (book_id);
+  DELETE FROM meta WHERE key = 'searched';
 `];
 
 export async function migrate(db: Database): Promise<void> {

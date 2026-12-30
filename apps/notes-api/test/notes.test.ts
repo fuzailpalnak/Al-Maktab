@@ -67,7 +67,7 @@ test("notes written before signing in reach the second phone, and its changes co
   assert.equal(await a.sync.waiting(), 0);
   await b.sync.signIn(await proofOf(who));
   assert.deepEqual(await bodies(b), ["one"]);
-  assert.equal((await b.store.search("نص")).length, 1, "it can be found there");
+  assert.equal((await b.store.notedTexts("نص")).length, 1, "it can be found there");
   await b.store.editNote(id, "one, better");
   await b.sync.run(); await a.sync.run();
   assert.deepEqual(await bodies(a), ["one, better"]);
@@ -343,6 +343,20 @@ test("a deleted note loses its words after a month, not its mark; an edit from a
   assert.deepEqual(await row(), { deleted: true, quote: "", body: "" });
   await b.store.editNote(id, "kept after all"); await b.sync.run();
   assert.deepEqual(await row(), { deleted: false, quote: "نص", body: "kept after all" });
+  await db.end();
+});
+
+test("deleting a book's notes takes their words off the server at once, and off the other phone", async () => {
+  const who = person(), a = await phone(), b = await phone(), db = new pg.Client({ connectionString: url.href });
+  await db.connect();
+  const nb = await a.store.start(5, "X"), one = await write(a, nb, "one"), two = await write(a, nb, "two"), before = await write(a, nb, "deleted before");
+  await a.sync.signIn(await proofOf(who)); await b.sync.signIn(await proofOf(who));
+  await a.store.setDeleted(before, true); await a.sync.run();
+  await a.store.deleteNotesIn(5); await a.sync.run(); await b.sync.run();
+  const { rows } = await db.query("SELECT DISTINCT deleted, quote || heading || body AS words FROM notes WHERE id = ANY($1)", [[one, two, before]]);
+  assert.deepEqual(rows, [{ deleted: true, words: "" }]);
+  assert.deepEqual([await bodies(a), await bodies(b), await a.sync.waiting()], [[], [], 0]);
+  assert.deepEqual((await b.store.db.all<{ body: string }>("SELECT body FROM notes")).map((n) => n.body), ["", "", ""]);
   await db.end();
 });
 

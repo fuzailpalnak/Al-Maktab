@@ -8,37 +8,41 @@ import { count, plainTitle, under } from "../../src/study/names.ts";
 import { Loading, StarSpinner, Working } from "../../src/ui/loading.tsx";
 import { Button, Cover, Fold, Icon, IconButton, OwnTitle, Pattern, Rise, Star, Surface, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
+import { useDeleteNotes } from "../../src/ui/delete-notes.tsx";
 import { useTakeNotes } from "../../src/ui/take-notes.tsx";
 import { color, coverOf, rubric } from "../../src/ui/theme.ts";
 
-/** The books someone is studying: the one to go on with on top, and one way to more. */
+/** The books someone is studying: the one to go on with on top, and right under it the way to more. */
 export default function Shelf() {
   const router = useRouter(), takeNotes = useTakeNotes(), { getting } = useSync();
   const found = useStored(async (s) => ({ books: await s.shelf(), next: await s.resume(), welcomed: await s.recall<boolean>("welcomed"), coming: (await s.missing()).length > 0 }), []);
   if (!found) return <Screen wash="pattern"><Loading /></Screen>;
   const { books, next, welcomed, coming } = found;
   if (!next) return welcomed || coming ? <NoBooks coming={coming} /> : <Redirect href="/welcome" />;
-  const others: (ShelfBook | null)[] = [...books.filter((b) => b.id !== next.book.id), null]; // the last place is for a new one
+  const others = books.filter((b) => b.id !== next.book.id);
   return (
     <Screen wash="pattern">
-      <FlatList data={others} numColumns={2} keyExtractor={(b) => String(b?.id ?? "new")}
+      <FlatList data={others} numColumns={2} keyExtractor={(b) => String(b.id)}
         columnWrapperStyle={{ gap: 20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 28, paddingBottom: 72 }}
         ListHeaderComponent={<>
-          <View style={{ flexDirection: "row", alignItems: "center", paddingTop: 16, paddingBottom: 20 }}>
-            <T as="hero" style={{ flex: 1, paddingLeft: 4 }} accessibilityRole="header">My books</T><AccountButton />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 16, paddingBottom: 20 }}>
+            <T as="hero" style={{ flex: 1, paddingLeft: 4 }} accessibilityRole="header">My books</T><HelpButton /><AccountButton />
           </View>
           {getting > 0 && <View style={{ paddingLeft: 4, paddingBottom: 12, marginTop: -8 }}><Working>{`Getting ${count(getting, "more book")}…`}</Working></View>}
           <GoOn {...next} />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 4, paddingTop: 28, marginBottom: -12 }}>
+            <T as="title" style={{ flex: 1, fontSize: 24, lineHeight: 28 }} accessibilityRole="header">More books</T>
+            <Button look="tint" icon="plus" onPress={() => router.push("/library")}>Get a book</Button>
+          </View>
         </>}
         renderItem={({ item: b, index }) => (
           <Rise after={Math.min(index, 5) * 60} style={{ flex: 1, maxWidth: "47%" }}>
-            <Pressable accessibilityRole="button" accessibilityLabel={b ? `Take notes in ${plainTitle(b.title, b.name)}` : "Get a book"} onPress={() => (b ? takeNotes(b.id) : router.push("/library"))} style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}>
-              {b ? <Cover id={b.id} title={b.title} name={b.name} height={200} foot={56} />
-                : <View style={{ height: 200, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderStyle: "dashed", borderColor: "#D9B9B1", borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 16, borderBottomRightRadius: 16, backgroundColor: "rgba(255,255,255,0.6)" }}><Icon name="plus" size={28} tone={color.accent} /></View>}
-              <T as="strong" tone={b ? color.ink : color.accent} style={{ paddingTop: 12 }} numberOfLines={2}>{b ? plainTitle(b.title, b.name) : "Get a book"}</T>
-              <T as="small" tone={color.soft} style={{ paddingTop: 2 }}>{b ? about(b) : "From the library"}</T>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Take notes in ${plainTitle(b.title, b.name)}`} onPress={() => takeNotes(b.id)} style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}>
+              <Cover id={b.id} title={b.title} name={b.name} height={200} foot={56} />
+              <T as="strong" style={{ paddingTop: 12 }} numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
+              <T as="small" tone={color.soft} style={{ paddingTop: 2 }}>{about(b)}</T>
             </Pressable>
-            {b && <Doors book={b} />}
+            <Doors book={b} />
           </Rise>
         )} />
     </Screen>
@@ -48,24 +52,30 @@ export default function Shelf() {
 /** What there is to study in a book, and under whom. */
 const about = (b: ShelfBook) => (b.notes ? `${count(b.notes, "note")} ${under(b.teachers).replace(/^[UO]/, (c) => c.toLowerCase())}` : "No notes yet");
 
-/** Two ways into a book, on its cover: the pencil to take notes, the open book to study them. */
+/** On the cover of a book: the pencil to take notes, the open book to study them, and the bin to delete them, when there are any. */
 function Doors({ book: b }: { book: ShelfBook }) {
-  const router = useRouter(), takeNotes = useTakeNotes(), name = plainTitle(b.title, b.name), none = !b.notes && !b.linked, half = { flex: 1, width: undefined };
+  const router = useRouter(), takeNotes = useTakeNotes(), deleteNotes = useDeleteNotes(), name = plainTitle(b.title, b.name), none = !b.notes && !b.linked, half = { flex: 1, width: undefined };
   return (
-    <View style={{ position: "absolute", top: 144, left: 18, right: 12, flexDirection: "row", gap: 8 }}>
+    <View style={{ position: "absolute", top: 144, left: 14, right: 8, flexDirection: "row", gap: 6 }}>
       <IconButton icon="edit" label={`Take notes in ${name}`} fill={color.card} style={half} onPress={() => takeNotes(b.id)} />
       <IconButton icon="book" label={none ? `Study ${name}, once there are notes` : `Study ${name}`} disabled={none} {...(none && { tone: "#FFFFFF" })} fill={none ? "rgba(0,0,0,0.3)" : color.card} style={half} onPress={() => router.push(`/study/${b.id}?cover=1`)} />
+      {b.notes > 0 && <IconButton icon="bin" label={`Delete my notes in ${name}`} tone="#FFFFFF" fill="rgba(0,0,0,0.3)" style={half} onPress={() => deleteNotes(b)} />}
     </View>
   );
 }
 
+const raised = { boxShadow: "0 4px 16px rgba(90,40,24,0.1)" };
+function HelpButton() {
+  const router = useRouter();
+  return <IconButton icon="help" label="Help" fill={color.card} style={raised} onPress={() => router.push("/help")} />;
+}
 /** With a dot while there are notes that would be lost with the phone. */
 function AccountButton() {
   const router = useRouter(), { sync, session, error, at } = useSync(), waiting = useStored(() => sync.waiting(), [at]);
   const unsafe = !!waiting && (!session || !!error); // someone without a place was told, and need not be told by a dot for ever
   return (
     <View>
-      <IconButton icon="person" label={unsafe ? "Account and backup. Some notes are only on this phone" : "Account and backup"} fill={color.card} style={{ boxShadow: "0 4px 16px rgba(90,40,24,0.1)" }} onPress={() => router.push("/account")} />
+      <IconButton icon="person" label={unsafe ? "Account and backup. Some notes are only on this phone" : "Account and backup"} fill={color.card} style={raised} onPress={() => router.push("/account")} />
       {unsafe && <View style={{ position: "absolute", top: 0, right: 0, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: color.paper, backgroundColor: color.accent, pointerEvents: "none" }} />}
     </View>
   );
@@ -73,20 +83,21 @@ function AccountButton() {
 
 /** The book in hand: one press back to the place where the last lesson stopped. */
 function GoOn({ book: b, far }: Resume) {
-  const narrow = useWindowDimensions().width < 360;
-  const router = useRouter(), takeNotes = useTakeNotes(), none = !b.notes && !b.linked, write = () => takeNotes(b.id);
+  const wide = useWindowDimensions().width >= 380;
+  const router = useRouter(), takeNotes = useTakeNotes(), deleteNotes = useDeleteNotes(), none = !b.notes && !b.linked, write = () => takeNotes(b.id);
   return (
     <View style={{ borderTopLeftRadius: 6, borderBottomLeftRadius: 6, borderTopRightRadius: 28, borderBottomRightRadius: 28, overflow: "hidden", boxShadow: "0 16px 32px rgba(40,24,16,0.2)" }}>
       <Surface tones={coverOf(b.id)} /><Pattern opacity={0.28} fade="corner" size={[350, 240]} /><Fold width={8} />
-      <Pressable accessibilityRole="button" accessibilityLabel={`Take notes in ${plainTitle(b.title, b.name)}`} onPress={write} style={{ paddingTop: 16, paddingBottom: 20, paddingLeft: 32, paddingRight: 24 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Take notes in ${plainTitle(b.title, b.name)}`} onPress={write} style={{ paddingTop: 16, paddingBottom: 20, paddingLeft: 28, paddingRight: 20 }}>
         <OwnTitle title={b.title} name={b.name} size={30} />
         <T as="title" tone="#FFFFFF" style={{ paddingTop: 8 }} numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
         <T as="small" tone="#FFFFFF" style={{ paddingTop: 4 }}>{about(b)}</T>
         {far > 0 && <View style={{ height: 4, borderRadius: 2, marginTop: 20, backgroundColor: "rgba(255,255,255,0.26)" }}><View style={{ height: 4, borderRadius: 2, width: `${Math.max(3, far * 100)}%`, backgroundColor: "#FFFFFF" }} /></View>}
       </Pressable>
-      <View style={{ flexDirection: "row", gap: 8, paddingLeft: narrow ? 24 : 32, paddingRight: narrow ? 16 : 24, paddingBottom: 24 }}>
-        <Button look="light" big {...(!narrow && { icon: "edit" })} style={{ flex: 1.25, paddingHorizontal: 8 }} onPress={write}>Take notes</Button>
-        <Button look="light" big disabled={none} {...(!narrow && { icon: "book" })} style={{ flex: 1, paddingHorizontal: 8, ...(none && { opacity: 0.55 }) }} onPress={() => router.push(`/study/${b.id}?cover=1`)}>Study</Button>
+      <View style={{ flexDirection: "row", gap: 8, paddingLeft: 24, paddingRight: 16, paddingBottom: 24 }}>
+        <Button look="light" big {...(wide && { icon: "edit" })} style={{ flex: 1.35, paddingHorizontal: 4 }} onPress={write}>Take notes</Button>
+        <Button look="light" big disabled={none} {...(wide && { icon: "book" })} style={{ flex: 1, paddingHorizontal: 4, ...(none && { opacity: 0.55 }) }} onPress={() => router.push(`/study/${b.id}?cover=1`)}>Study</Button>
+        {b.notes > 0 && <IconButton icon="bin" label="Delete my notes in this book" tone="#FFFFFF" fill="rgba(255,255,255,0.18)" style={{ width: 56, height: 56, borderRadius: 28 }} onPress={() => deleteNotes(b)} />}
       </View>
     </View>
   );
@@ -98,8 +109,8 @@ function NoBooks({ coming }: { coming: boolean }) {
   const beside = (turn: string, side: object) => <View style={{ position: "absolute", top: 24, width: 128, height: 184, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 14, borderBottomRightRadius: 14, overflow: "hidden", transform: [{ rotate: turn }], ...side }}><Surface tones={["#EFE6DF", "#E9DFD7", "#E3D8CF"]} /></View>;
   return (
     <Screen wash="pattern">
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 24, paddingRight: 20, paddingTop: 16 }}>
-        <T as="strong">Assalamu alaykum</T><IconButton icon="person" label="Account and backup" onPress={() => router.push("/account")} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 24, paddingRight: 20, paddingTop: 16 }}>
+        <T as="strong" style={{ flex: 1 }}>Assalamu alaykum</T><HelpButton /><IconButton icon="person" label="Account and backup" fill={color.card} style={raised} onPress={() => router.push("/account")} />
       </View>
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: 32 }}>
         <Rise style={{ width: 272, height: 232, marginBottom: 24 }}>

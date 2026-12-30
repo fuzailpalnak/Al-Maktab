@@ -58,11 +58,10 @@ test("notes are found by Arabic without harakat and by their own words, and come
   await store.saveBook(book(5, amal));
   const nb = await store.start(5, "X");
   const id = await store.addNote({ notebooks: [nb], target: "t:1", ...at(5, 5), heading: "h", body: "Compare with firqah" });
-  assert.equal((await store.search("ملة")).length, 1);
-  assert.equal((await store.search("FIRQAH compare")).length, 1);
-  assert.equal((await store.search("100%")).length, 0);
+  const found = async (typed: string) => (await store.notedTexts(typed)).length;
+  assert.deepEqual([await found("ملة"), await found("FIRQAH compare"), await found("nothing like it")], [1, 1, 0]);
   await store.editNote(id, "changed");
-  assert.equal((await store.search("firqah")).length, 0);
+  assert.equal(await found("firqah"), 0);
   await store.setDeleted(id, true);
   assert.equal((await store.notesIn(5)).length, 0);
   await store.setDeleted(id, false);
@@ -110,15 +109,18 @@ test("going on: the book open last, else the newest book", async () => {
   assert.deepEqual(await store.missing(), [7]);
 });
 
-test("a book opens under its only teacher, and asks when there are several and the last lesson is over", async () => {
+test("an open book goes on under its teacher for a while, and asks again when the lesson is over, even with one teacher", async () => {
   let now = new Date(2026, 11, 29, 10).getTime(), n = 0;
   const { db } = await freshStore(), store = new Store(db, () => `n${++n}`, () => now), hour = 3_600_000;
   await store.saveBook(book(5, amal));
   assert.equal(await store.lesson(5), null, "nobody yet");
   const b = await store.start(5, "Ustadh Bilal");
+  assert.equal(await store.lesson(5), null, "the only one, but no lesson yet");
+  await store.inLesson(5, b);
   assert.equal(await store.lesson(5), b);
-  now += 1; const m = await store.start(5, "Ustadha Maryam");
-  assert.equal(await store.lesson(5), null, "two, and no lesson yet");
+  now += 24 * hour; assert.equal(await store.lesson(5), null, "the only one, a day later");
+  now -= 24 * hour - 1; const m = await store.start(5, "Ustadha Maryam");
+  assert.equal(await store.lesson(5), b, "a second one does not end the lesson");
   await store.inLesson(5, b);
   now += 2 * hour; assert.equal(await store.lesson(5), b, "only away for a while");
   now += 2 * hour; assert.equal(await store.lesson(5), null, "hours later");
@@ -151,7 +153,7 @@ test("one note under several teachers, from the first one to none left out", asy
 test("notes from before keep their teacher, two notebooks under one name are one teacher, and what was being typed is kept", async () => {
   const store = await freshStore();
   await store.saveBook(book(5, amal));
-  await store.db.exec(`DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 4;
+  await store.db.exec(`CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 4;
     INSERT INTO notebooks (id, book_id, professor, started_at, updated_at) VALUES ('old', 5, 'Ustadh Bilal', 1, 1), ('new', 5, 'Ustadh Bilal', 2, 2), ('m', 5, 'Ustadha Maryam', 3, 3);
     INSERT INTO notes (id, notebook_id, book_id, target, quote, heading, body, search, created_at, updated_at) VALUES ('1', 'old', 5, 't:1', '', '', 'one', 'one', 10, 10), ('2', 'new', 5, 't:1', '', '', 'two', 'two', 20, 20);
     INSERT INTO meta (key, value) VALUES ('draft:new', '{"target":"t:1","row":"s:5:one/0","from":null,"to":null,"editing":null,"body":"half a no"}')`);
@@ -175,26 +177,57 @@ test("36,500 notes, ten a day for ten years, still open at once", async () => {
   await timed("notes while writing", () => store.notesIn(5), 150);
   await timed("the teachers", () => store.teachers(5), 200);
   await timed("a book's notes", () => store.notesForBook(5), 100);
-  await timed("search", () => store.search("words 36499"), 200);
+  await timed("all noted texts", () => store.notedTexts(), 400);
+  await timed("a search in them", () => store.notedTexts("words 36499"), 400);
   await timed("a round of revision", () => store.round(null), 300);
   await timed("the shelf", () => store.shelf(), 200);
 });
 
-test("the books' own texts are found, by Arabic without harakat or a translation, also in books saved before", async () => {
+test("a search is the same list, only shorter: by the note, its text, a teacher or a book", async () => {
   const store = await freshStore();
   const told = { ...unit("t:9", "قَالَ:", "الصَّلَاةُ نُورٌ"), translations: [{ lang: "en" as const, text: "Namaaz noor hai." }] };
   told.lines[0]!.quiet = true;
-  await store.saveBook(book(5, amal, told)); await store.saveBook(book(11, ummat));
-  const found = async (words: string) => (await store.find(words)).map((p) => [p.bookId, p.row, p.no]);
-  assert.deepEqual(await found("الصلاة"), [[5, "s:5:one/1", "1"]]);
-  assert.equal((await store.find("namaaz"))[0]!.text, "الصَّلَاةُ نُورٌ", "shown by its text, not by the words that introduce it");
-  assert.equal((await found("ملة")).length, 2);
-  assert.deepEqual(await found("باب"), [[5, "s:5:one", "1"], [11, "s:11:one", "1"]]);
-  assert.deepEqual(await found(" "), []);
-  await store.db.exec("DELETE FROM passages"); await store.indexOld();
-  assert.equal((await found("ملة")).length, 2);
+  const named = { ...book(11, ummat), title: { ur: "اصولِ ہدایت", ar: null, roman: "Usool-e-Hidaayat" } };
+  await store.saveBook(book(5, amal, told)); await store.saveBook(named);
+  const b = await store.start(5, "Ustadh Bilal"), m = await store.start(5, "Ustadha Maryam"), y = await store.start(11, "Sheikh Yusuf");
+  const add = (notebooks: string[], target: string, body: string) => store.addNote({ notebooks, target, from: null, to: null, quote: "", heading: "h", body });
+  await add([b], "t:1", "A close friend"); await add([b, m], "t:1", "The sects"); await add([y], "t:1", "One path"); await add([b], "t:9", "Light of the heart"); await add([m], "s:5:one", "On the title");
+  const all = await store.notedTexts(), found = async (typed: string) => (await store.notedTexts(typed)).map((t) => t.target);
+  assert.deepEqual(all.map((t) => [t.target, t.name]), [["s:5:one", "Title"], ["t:9", "Saying"], ["t:1", "Saying"]]);
+  assert.deepEqual(all[2]!.books, [{ bookId: 11, name: "Usool-e-Hidaayat", notes: 1, note: "One path" }, { bookId: 5, name: "Book 5", notes: 2, note: "The sects" }], "every book by name, the one noted in last first");
+  assert.equal(all[1]!.text, "الصَّلَاةُ نُورٌ", "shown by its text, not by the words that introduce it");
+  const [friend] = await store.notedTexts("FRIEND");
+  assert.deepEqual([friend!.target, friend!.at, friend!.books.map((x) => x.note)], ["t:1", all[2]!.at, ["One path", "A close friend"]], "the same row, with the note that was meant");
+  assert.deepEqual([await found("الصلاة"), await found("namaaz"), await found("ملة"), await found("باب")], [["t:9"], ["t:9"], ["t:1"], ["s:5:one"]]);
+  assert.deepEqual([await found("maryam"), await found("usool"), await found("ہدایت")], [["s:5:one", "t:1"], ["t:1"], ["t:1"]], "also a second teacher, and a book by either name");
+  assert.deepEqual([await found("bilal light"), await found("bilal title"), await found("yusuf friend"), await found("100%"), (await found(" ")).length], [["t:9"], [], [], [], 3], "all words in one note");
   await store.saveBook({ ...book(5, unit("p:5:new", "جديد")), edition: 2 });
-  assert.equal((await found("الصلاة")).length, 0, "a new edition replaces the old texts");
+  assert.deepEqual(await found("الصلاة"), [], "a new edition replaces the old texts");
+});
+
+test("a text that stands twice in a book is listed as its page shows it, and found by either", async () => {
+  const store = await freshStore();
+  await store.saveBook(book(5, unit("t:1", "الْحَدِيثُ كُلُّهُ"), unit("t:1", "بَعْضُهُ")));
+  await store.addNote({ notebooks: [await store.start(5, "X")], target: "t:1", from: null, to: null, quote: "", heading: "h", body: "b" });
+  assert.equal((await store.notedTexts())[0]!.text, (await store.textOf("t:1"))!.words.join(" "));
+  assert.deepEqual([(await store.notedTexts("الحديث")).length, (await store.notedTexts("بعضه")).length], [1, 1]);
+});
+
+test("deleting the notes of a book leaves no word of them, and nothing else is touched", async () => {
+  const store = await freshStore();
+  await store.saveBook(book(5, amal)); await store.saveBook(book(11, ummat));
+  const b = await store.start(5, "Ustadh Bilal"), m = await store.start(5, "Ustadha Maryam"), y = await store.start(11, "Y");
+  const add = (notebook: string, body: string) => store.addNote({ notebooks: [notebook], target: "t:1", ...at(5, 5), heading: "h", body });
+  await add(b, "one"); await add(m, "two"); await add(y, "in another book"); await store.setDeleted(await add(b, "deleted before"), true);
+  await store.remember("draft:b5", { body: "half a no" }); await store.remember("draft:b11", { body: "other" });
+  await store.deleteNotesIn(5);
+  assert.deepEqual((await store.notesOn("t:1")).map((n) => n.body), ["in another book"]);
+  const left = await store.db.all<{ deleted: number; dirty: number; words: string }>("SELECT deleted, dirty, quote || heading || body || search AS words FROM notes WHERE book_id = 5");
+  assert.deepEqual(left.map((n) => [n.deleted, n.dirty, n.words]), [[1, 1, ""], [1, 1, ""], [1, 1, ""]]);
+  assert.deepEqual([await store.recall("draft:b5"), await store.recall("draft:b11")], [null, { body: "other" }]);
+  const shelf = await store.shelf(), five = shelf.find((k) => k.id === 5)!;
+  assert.deepEqual([shelf.length, five.notes, five.teachers, five.linked], [2, 0, [], 1], "the book stays");
+  assert.deepEqual((await store.teachers(5)).map((t) => t.name).sort(), ["Ustadh Bilal", "Ustadha Maryam"], "and so do its teachers");
 });
 
 test("a Roman title printed under the title belongs to it", () => {
@@ -231,7 +264,7 @@ test("books saved without the places of their footnotes are found, others are no
   assert.deepEqual(await store.withoutPlaces(), [5]);
 });
 
-test("all notes on a text stand together, whichever book they were written in; titles stay out", async () => {
+test("all notes on a text stand together, whichever book they were written in", async () => {
   const store = await freshStore();
   await store.saveBook(book(5, amal, unit("p:5:a", "نص آخر")));
   await store.saveBook(book(11, ummat));
@@ -239,17 +272,17 @@ test("all notes on a text stand together, whichever book they were written in; t
   const add = (notebook: string, target: string, body: string, place = { from: null, to: null, quote: "" } as Pick<Note, "from" | "to" | "quote">) => store.addNote({ notebooks: [notebook], target, ...place, heading: "as noted", body });
   await add(x, "t:1", "one", at(5, 5)); await add(x, "p:5:a", "two"); await add(x, "s:5:one", "on a title"); await add(x, "t:1", "three");
   const four = await add(y, "t:1", "four"), gone = await add(y, "t:77", "in no book here");
-  assert.deepEqual((await store.notedTexts()).map((t) => [t.target, t.notes, t.books, t.name]), [["t:77", 1, [11], "Text"], ["t:1", 3, [5, 11], "Saying"], ["p:5:a", 1, [5], "Saying"]]);
+  assert.deepEqual((await store.notedTexts()).map((t) => [t.target, t.books.map((x) => [x.bookId, x.notes]), t.name]), [["t:77", [[11, 1]], "Text"], ["t:1", [[11, 1], [5, 2]], "Saying"], ["s:5:one", [[5, 1]], "Title"], ["p:5:a", [[5, 1]], "Saying"]]);
   assert.equal((await store.notedTexts())[0]!.text, "as noted", "a note is never left out because its book is not here");
   assert.equal(await store.textOf("t:77"), null);
   await store.setDeleted(gone, true);
-  assert.equal((await store.notedTexts()).length, 2);
+  assert.equal((await store.notedTexts()).length, 3);
   assert.deepEqual((await store.notesOn("t:1")).map((n) => n.body), ["one", "three", "four"]);
   assert.deepEqual((await store.textOf("t:1"))!.words, wordsOf(amal), "as the book prints it that has most of the notes");
-  await store.db.exec("DELETE FROM texts; DELETE FROM passages"); await store.indexOld();
+  await store.db.exec("DELETE FROM texts"); await store.indexOld();
   assert.equal((await store.notedTexts())[0]!.text, wordsOf(amal).join(" "));
   await store.setDeleted(four, true);
-  assert.deepEqual((await store.notedTexts()).find((t) => t.target === "t:1")!.books, [5]);
+  assert.deepEqual((await store.notedTexts()).find((t) => t.target === "t:1")!.books.map((x) => x.bookId), [5]);
 });
 
 test("what a text is: a verse, a hadith, both, or a saying", () => {
@@ -274,10 +307,10 @@ test("a phone that had books before the notes were listed by text gets them list
   const store = await freshStore();
   await store.saveBook(book(5, amal));
   await store.addNote({ notebooks: [await store.start(5, "X")], target: "t:1", from: null, to: null, quote: "", heading: "h", body: "kept" });
-  await store.db.exec("DROP TABLE texts; DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 3");
+  await store.db.exec("DROP TABLE texts; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 3");
   await migrate(store.db); await store.indexOld();
-  assert.deepEqual((await store.notedTexts()).map((t) => [t.name, t.text, t.notes]), [["Saying", wordsOf(amal).join(" "), 1]]);
-  assert.equal((await store.find("ملة")).length, 1);
+  assert.deepEqual((await store.notedTexts()).map((t) => [t.name, t.text, t.books[0]!.notes]), [["Saying", wordsOf(amal).join(" "), 1]]);
+  assert.equal((await store.notedTexts("ملة")).length, 1);
 });
 
 test("studying stops at every place with notes, in the order of the book, a text that stands twice once", () => {

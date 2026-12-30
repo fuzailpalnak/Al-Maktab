@@ -7,7 +7,7 @@ import { Button, IconButton, T } from "./parts.tsx";
 import { type, useColor } from "./theme.ts";
 
 /** A note as it was written. It can only be read until the pencil is pressed. */
-export function NoteRow({ note, book, onDeleted }: { note: Note; /** Name of the one it was written in */ book: string; onDeleted: (id: string) => void }) {
+export function NoteRow({ note, onDeleted }: { note: Note; onDeleted: (id: string) => void }) {
   const store = useStore(), color = useColor();
   const [draft, setDraft] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const save = () => { const body = draft?.trim(); if (!body) return; setBusy(true); void store.editNote(note.id, body).then(() => setDraft(null)).finally(() => setBusy(false)); };
@@ -29,7 +29,7 @@ export function NoteRow({ note, book, onDeleted }: { note: Note; /** Name of the
           </View>
         </View>
       )}
-      <NoteMeta note={note} book={book} />
+      <NoteMeta note={note} />
     </View>
   );
 }

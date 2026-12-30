@@ -36,6 +36,8 @@ export const HELP: Topic[] = [
   ] },
   { id: "book", icon: "list", title: "Books and reading", about: "Get books, text size, night page", items: [
     { on: "Get a book", text: "On My books, tap Get a book. It stays on your phone, so it opens without internet." },
+    { on: "A book from Shamela", text: "Type its name in Arabic at the top of the library. Books of Shamela stand under our own. Tap Add." },
+    { on: "A long book from Shamela", text: "Its contents open first. Tap a chapter to get it, or the arrow beside it to see what is inside. Get all brings the whole book, while the app stays open." },
     { on: "Text size, Urdu, Roman and night", text: "In a book, tap Aa at the top." },
     { on: "Go to another chapter", text: "Tap the list at the top of the book." },
     { on: "Footnotes", text: "A small number after a word has a footnote. It opens under the text." },
@@ -44,7 +46,7 @@ export const HELP: Topic[] = [
   { id: "safe", icon: "cloud", title: "Account and backup", about: "Where your notes are kept", items: [
     { on: "Are my notes backed up?", text: "Tap the person at the top of My books. It says where your notes are and when they were last backed up." },
     { on: "Without internet", text: "Take notes as usual. With backup, they are sent when the internet is back." },
-    { on: "A new phone", text: "With backup, sign in with the same Google account, and your books and notes are there." },
+    { on: "A new phone", text: "With backup, sign in with the same Google account, and your books and notes are there. Of a long book from Shamela, the pages with your notes come back." },
     { on: "Notes on this phone only", text: "If your account has no backup yet, keep the app installed, as your notes live in it." },
   ] },
 ];

@@ -5,11 +5,11 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop, type SvgProps } from "react-native-svg";
 import { titleOf } from "../study/names.ts";
 import type { Title } from "@almaktab/contracts";
-import { color, coverOf, night, press, rubric, script, type, useColor, type Colors, type Tones } from "./theme.ts";
+import { color, coverOf, font, night, press, rubric, script, type, useColor, type Colors, type Tones } from "./theme.ts";
 
-export function T({ as = "body", tone, style, ...props }: TextProps & { as?: keyof typeof type; tone?: string }) {
-  const color = useColor();
-  return <Text {...props} style={[type[as], { color: tone ?? color.ink }, style]} />;
+export function T({ as = "body", tone, style, name, ...props }: TextProps & { as?: keyof typeof type; tone?: string; /** The name of a book: set in Arabic letters when it is Arabic */ name?: boolean }) {
+  const color = useColor(), arabic = name && /^[^\p{L}]*\p{Script=Arabic}/u.test(String(props.children)), size = type[as].fontSize!;
+  return <Text {...props} style={[type[as], { color: tone ?? color.ink }, style, arabic && { fontFamily: font.arabic, fontSize: Math.round(Math.min(size, 20) * 1.15), lineHeight: Math.round(Math.min(size, 20) * 1.95), writingDirection: "rtl", textAlign: "left" }]} />;
 }
 
 /** The eight-pointed star: two squares, one turned. */
@@ -182,7 +182,7 @@ export function Header({ title, sub, right, children }: { title?: string; sub?: 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <IconButton icon="back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
         <View style={{ flex: 1 }}>
-          {!!title && <T as="title" style={{ fontSize: 24, lineHeight: 28 }} numberOfLines={1} accessibilityRole="header">{title}</T>}
+          {!!title && <T as="title" name style={{ fontSize: 24, lineHeight: 28 }} numberOfLines={1} accessibilityRole="header">{title}</T>}
           {!!sub && <T as="small" tone={color.soft} numberOfLines={1}>{sub}</T>}
         </View>
         {right}

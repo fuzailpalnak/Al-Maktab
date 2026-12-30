@@ -23,7 +23,7 @@ export function ReaderTop({ title, about, read, open, onOpen, onContents, onWho,
       <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 4 }}>
         <IconButton icon="back" label="Back" fill="transparent" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
         <Pressable accessibilityRole="button" disabled={!onWho} accessibilityLabel={onWho ? `${title}. ${about}. Change or add a teacher` : `${title}. ${about}`} onPress={onWho} style={{ flex: 1, minHeight: 56, justifyContent: "center", paddingHorizontal: 4 }}>
-          <T as="title" style={{ fontSize: 24, lineHeight: 28 }} numberOfLines={1}>{title}</T>
+          <T as="title" name style={{ fontSize: 24, lineHeight: 28 }} numberOfLines={1}>{title}</T>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <T as="small" tone={color.soft} numberOfLines={1} style={{ flexShrink: 1 }}>{about}</T>{onWho && <Icon name="down" size={14} />}
           </View>

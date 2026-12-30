@@ -1,5 +1,7 @@
 import type { Book, BookList, StudyBook } from "@almaktab/contracts";
 import Constants from "expo-constants";
+import { Platform } from "react-native";
+import type { Get } from "./shamela.ts";
 
 /** While developing, the API runs on the computer that serves the app: the phone knows its address already. */
 const devHost = Constants.expoConfig?.hostUri?.split(":")[0] ?? "localhost";
@@ -31,3 +33,19 @@ export async function allBooks(): Promise<Book[]> {
   return books;
 }
 export const studyBook = (id: number) => request<StudyBook>(`${LIBRARY}/v1/books/${id}/study`, {}, 60);
+
+/** Shamela lets no other website read it: in a browser, only used for trying the app out, metro.config.cjs passes requests on. */
+const SHAMELA = Platform.OS === "web" ? "/shamela" : "https://shamela.ws";
+/** Tried once more after a moment: among hundreds of pages one gets lost now and then. */
+export const fromShamela: Get = async (path) => {
+  for (let tries = 2; ; tries--) {
+    let reply: Response | null = null;
+    try {
+      reply = await fetch(`${SHAMELA}${path}`, { signal: AbortSignal.timeout?.(20_000) });
+      if (reply.ok) return await reply.text();
+    } catch { /* no connection, or it broke off */ }
+    if (reply?.status === 404) return null;
+    if (tries <= 1) throw new Unreachable("Shamela does not answer. Check your internet and try again.");
+    await new Promise((done) => setTimeout(done, 1500));
+  }
+};

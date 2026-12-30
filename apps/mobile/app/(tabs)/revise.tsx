@@ -26,7 +26,7 @@ export default function ReviseTab() {
           {books.length > 1 && <T as="smallStrong" tone={color.soft} style={{ paddingTop: 16 }}>Or one book</T>}
           {books.length > 1 && books.map((b) => (
             <Pressable key={b.id} accessibilityRole="button" onPress={() => router.push(`/revise/${b.id}`)} style={{ ...rowStyle, gap: 12, minHeight: 64 }}>
-              <Spine id={b.id} small /><T as="strong" style={{ flex: 1 }} numberOfLines={1}>{plainTitle(b.title, b.name)}</T>
+              <Spine id={b.id} small /><T as="strong" name style={{ flex: 1 }} numberOfLines={1}>{plainTitle(b.title, b.name)}</T>
               <T as="small" tone={color.soft}>{count(found.texts.books.get(b.id)!, "text")}</T><Icon name="next" size={18} />
             </Pressable>
           ))}

@@ -47,7 +47,7 @@ const TextRow = memo(function TextRow({ text: t }: { text: NotedText }) {
         <View key={b.bookId} style={{ flexDirection: "row", gap: 12, paddingTop: 12 }}>
           <View style={{ paddingTop: 1 }}><Slip book={b.bookId} /></View>
           <View style={{ flex: 1, gap: 2 }}>
-            <T as="smallStrong">{b.name ?? AWAY}</T>
+            <T as="smallStrong" name>{b.name ?? AWAY}</T>
             <T numberOfLines={2}>{b.note}</T>
             {b.notes > 1 && <T as="small" tone={color.soft}>{`and ${count(b.notes - 1, "more note")}`}</T>}
           </View>

@@ -42,6 +42,18 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   `src/reader/book-list.ts` finds and keeps the place in the book.
 - **The library** (`app/library.tsx`) fetches the names of the books, never the books. The last list shows at once while the new one
   is on its way; one book is fetched when it is added, and only added books are on the phone (about 0.3 MB each).
+- **Books of Shamela** (shamela.ws) are found with the same search field, by their Arabic names. The phone fetches them from Shamela
+  itself and keeps them; **they never reach our servers or databases**, only the notes do. Their number is 1,000,000,000 plus the one at
+  Shamela, so the notes server treats them like any other book.
+  - `src/study/shamela.ts` reads Shamela's pages into sections and texts (pure, tested), `src/data/shamela.ts` fetches, four requests at a
+    time. These two and `fromShamela` in `src/data/api.ts` are all that knows Shamela. It has no documented interface: these are the addresses
+    its own website uses, so they can change. It plans a download for developers, and gives keys for another one on request.
+  - Up to 200 pages (`WHOLE`) a book comes at once. A longer one comes in parts of up to 30 pages (table `parts`): its contents first
+    (`src/ui/chapters.tsx`), then what is opened, then the next pages while reading (`src/reader/by-part.tsx`). Study, Notes and Revise
+    open only the parts that have notes.
+  - The keys of its texts and titles say on which page they stand (`p:<book>:<page>:…`), so a new phone fetches the pages with notes again.
+    They are its own: a hadith in it is not yet linked with the same one in our library.
+  - A browser is not let in by Shamela: there `metro.config.cjs` passes the requests on. Restart `npm run mobile` after changing that file.
 - **Waiting** is shown by `src/ui/loading.tsx`: `Loading` for a screen (only after a moment, so that quick ones do not flicker),
   `Working` for a line, and `busy` on a `Button` for what it began, which also keeps it from being pressed twice.
 - **Under every note** (`src/ui/note-meta.tsx`): under whom it was learned, the day, date and time it was written, and its book.
@@ -63,7 +75,7 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 - **The first launch** shows `app/welcome.tsx` once, after signing in (`welcomed` in the `meta` table). The books page
   then goes on from the place last read (`last`).
 - **The phone comes first.** Books and notes are in SQLite (`src/data/store.ts`) and every screen reads from there.
-  Nothing needs internet but getting a book and backing up. What is being typed is kept too.
+  Nothing needs internet but getting a book, or more of a long one, and backing up. What is being typed is kept too.
 - **Signing in** with Google comes once, right after the splash (`app/(tabs)/_layout.tsx` sends to `app/sign-in.tsx`), then the
   welcome lesson. The screen begins with the splash's last picture and moves on from it. It ends with "Your notes are safe", or for
   people without a place "Everything is ready for you"; later the account page says which. `src/data/google.ts` opens the

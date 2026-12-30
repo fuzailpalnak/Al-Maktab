@@ -37,7 +37,7 @@ export function AsksToDelete({ children }: { children: ReactNode }) {
         <Animated.View entering={SlideInDown.duration(260)} accessibilityViewIsModal style={{ ...sheet, paddingHorizontal: 24, paddingTop: 28, paddingBottom: Math.max(insets.bottom, 16) + 12 }}>
           <View style={{ alignItems: "center" }}><Star size={72} fill={color.accentTint}><Icon name="bin" size={28} tone={color.accent} /></Star></View>
           <T as="title" accessibilityRole="header" style={{ textAlign: "center", paddingTop: 20 }}>{`Delete your ${count(book.notes, "note")}?`}</T>
-          <T as="strong" style={{ textAlign: "center", paddingTop: 8 }}>{plainTitle(book.title, book.name)}</T>
+          <T as="strong" name style={{ paddingTop: 8, alignSelf: "center" }}>{plainTitle(book.title, book.name)}</T>
           <T tone={color.soft} style={{ textAlign: "center", paddingTop: 16 }}>{`They are deleted from this phone${session?.cloud ? " and from your backup" : ""}, and cannot be brought back. The book stays, and so do your notes in other books.`}</T>
           {failed && <T tone={color.accent} accessibilityLiveRegion="polite" style={{ textAlign: "center", paddingTop: 12 }}>They couldn't be deleted. Try again.</T>}
           <View style={{ gap: 12, paddingTop: 28 }}>

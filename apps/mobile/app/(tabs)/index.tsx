@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSync } from "../../src/data/backup.tsx";
 import type { Resume, ShelfBook } from "../../src/data/store.ts";
 import { useStored } from "../../src/data/use.tsx";
-import { count, plainTitle, under } from "../../src/study/names.ts";
+import { count, plainTitle, titleOf, under } from "../../src/study/names.ts";
 import { Loading, StarSpinner, Working } from "../../src/ui/loading.tsx";
 import { Button, Cover, Fold, Icon, IconButton, OwnTitle, Pattern, Rise, Star, Surface, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
@@ -39,7 +39,7 @@ export default function Shelf() {
           <Rise after={Math.min(index, 5) * 60} style={{ flex: 1, maxWidth: "47%" }}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Take notes in ${plainTitle(b.title, b.name)}`} onPress={() => takeNotes(b.id)} style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }] })}>
               <Cover id={b.id} title={b.title} name={b.name} height={200} foot={56} />
-              <T as="strong" style={{ paddingTop: 12 }} numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
+              <T as="strong" name style={{ paddingTop: 12 }} numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
               <T as="small" tone={color.soft} style={{ paddingTop: 2 }}>{about(b)}</T>
             </Pressable>
             <Doors book={b} />
@@ -90,7 +90,7 @@ function GoOn({ book: b, far }: Resume) {
       <Surface tones={coverOf(b.id)} /><Pattern opacity={0.28} fade="corner" size={[350, 240]} /><Fold width={8} />
       <Pressable accessibilityRole="button" accessibilityLabel={`Take notes in ${plainTitle(b.title, b.name)}`} onPress={write} style={{ paddingTop: 16, paddingBottom: 20, paddingLeft: 28, paddingRight: 20 }}>
         <OwnTitle title={b.title} name={b.name} size={30} />
-        <T as="title" tone="#FFFFFF" style={{ paddingTop: 8 }} numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
+        {!!titleOf(b.title, b.name).roman && <T as="title" tone="#FFFFFF" style={{ paddingTop: 8 }} numberOfLines={2}>{plainTitle(b.title, b.name)}</T>}
         <T as="small" tone="#FFFFFF" style={{ paddingTop: 4 }}>{about(b)}</T>
         {far > 0 && <View style={{ height: 4, borderRadius: 2, marginTop: 20, backgroundColor: "rgba(255,255,255,0.26)" }}><View style={{ height: 4, borderRadius: 2, width: `${Math.max(3, far * 100)}%`, backgroundColor: "#FFFFFF" }} /></View>}
       </Pressable>

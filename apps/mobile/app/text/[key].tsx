@@ -59,7 +59,7 @@ function About({ target, row: fresh, notes, page, names }: { target: string; row
           <View key={id} style={{ marginTop: 16, borderTopWidth: 1, borderTopColor: color.line }}>
             <Pressable accessibilityRole="button" accessibilityLabel={names.has(id) ? `See it in ${names.get(id)}` : AWAY} disabled={!names.has(id)} onPress={() => router.push(`/read/${id}?study=1&at=${encodeURIComponent(target)}`)}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingTop: 4, opacity: pressed ? 0.6 : 1 })}>
-              <Slip book={id} /><T as="smallStrong" style={{ flex: 1 }}>{names.get(id) ?? AWAY}</T>{names.has(id) && <Icon name="next" size={18} />}
+              <Slip book={id} /><T as="smallStrong" name style={{ flex: 1 }}>{names.get(id) ?? AWAY}</T>{names.has(id) && <Icon name="next" size={18} />}
             </Pressable>
             <View style={{ paddingLeft: 24 }}>
               {historyOf(shown.filter((n) => n.bookId === id), words, word).map((g) => (

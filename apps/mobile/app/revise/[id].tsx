@@ -19,7 +19,7 @@ interface Card { bookId: number; row: Row; notes: Note[]; book: string }
 async function deal(store: Store, bookId: number | null): Promise<Card[]> {
   const texts = await store.round(bookId), books = new Map<number, { rows: Map<string, Row>; notes: Note[]; name: string }>();
   for (const id of new Set(texts.map((t) => t.bookId))) {
-    const book = (await store.book(id))!, rows = new Map<string, Row>();
+    const book = (await store.book(id, texts.filter((t) => t.bookId === id).map((t) => t.target)))!, rows = new Map<string, Row>();
     for (const row of rowsOf(book)) if (!rows.has(targetOf(row))) rows.set(targetOf(row), row);
     books.set(id, { rows, notes: await store.notesForBook(id), name: plainTitle(book.title, book.name) });
   }

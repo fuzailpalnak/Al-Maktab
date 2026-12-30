@@ -15,6 +15,7 @@ import { Contents } from "../ui/contents.tsx";
 import { NoteMeta } from "../ui/note-meta.tsx";
 import { Undo } from "../ui/note-row.tsx";
 import { Button, Fade, Icon, IconButton, sheet, T } from "../ui/parts.tsx";
+import type { More } from "./by-part.tsx";
 import { ReaderTop, type Open } from "../ui/reader-top.tsx";
 import { Screen } from "../ui/screen.tsx";
 import { TeacherStars } from "../ui/teachers.tsx";
@@ -33,9 +34,10 @@ type Pick = "lesson" | "new" | { note: string } | null;
 interface Props {
   book: StudyBook; rows: Row[]; teachers: Teacher[]; /** Of the one whose lesson it is */ notebook: string | null;
   /** Key of a row or a text */ start: string | null; page: Page; onPage: (page: Page) => void;
+  /** Of a book of Shamela */ more?: More | undefined;
 }
 /** The book in a lesson. The page shows only which words have notes; a tap on one shows what every teacher taught about it, and room for more. */
-export function Write({ book, rows, teachers, notebook: given, start, page, onPage }: Props) {
+export function Write({ book, rows, teachers, notebook: given, start, page, onPage, more }: Props) {
   const color = useColor(), store = useStore(), insets = useSafeAreaInsets(), { height } = useWindowDimensions();
   const [lesson, setLesson] = useState(given), teacher = teachers.find((t) => !!lesson && t.ids.includes(lesson));
   const nameOf = (ids: string[]) => teachers.filter((t) => ids.some((id) => t.ids.includes(id))).map((t) => t.name);
@@ -67,15 +69,15 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
   const { props, first, go, reveal, comeBackTo } = useBookList(rows, start, (top, bottom) => {
     const at = rows[top]!;
     setSection(at.section);
-    read.set(withTiming((bottom + 1) / rows.length));
+    read.set(withTiming(more?.far(rows[bottom]!.section) ?? (bottom + 1) / rows.length));
     void store.remember(`place:${book.id}`, at.key);
   });
   /** The books page goes on from here. */
   const here = section ?? rows[first]?.section;
   useEffect(() => {
-    const last: Last = { bookId: book.id, far: here ? (book.sections.findIndex((s) => s.key === here.key) + 1) / book.sections.length : 0 };
+    const last: Last = { bookId: book.id, far: here ? more?.far(here) ?? (book.sections.findIndex((s) => s.key === here.key) + 1) / book.sections.length : 0 };
     void store.remember("last", last);
-  }, [store, book, here]);
+  }, [store, book, here, more]);
   // the lesson goes on while the book is open; back after hours, or the next day, it is asked again whose it is
   useEffect(() => { if (lesson) void store.inLesson(book.id, lesson); }, [store, book.id, lesson, here]);
   useEffect(() => {
@@ -93,6 +95,7 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
   // --- what is being written outlives the screen ---
   const draftKey = `draft:b${book.id}`;
   const restored = useRef(false); // the draft is on the screen
+  const elsewhere = useRef(false); // or it belongs to a part of a long book that is not open: it stays until something else is written
   /** Its teachers, if they are others than the one of this lesson. */
   const whoOf = (d: Draft) => { const { teachers, lesson } = state.current, names = teachers.filter((t) => d.who?.some((id) => t.ids.includes(id))); return !names.length || (names.length === 1 && !!lesson && names[0]!.ids.includes(lesson)) ? null : d.who!; };
   useEffect(() => {
@@ -102,6 +105,7 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
       if (!live) return;
       restored.current = true;
       const row = d ? rows.findIndex((r) => r.key === d.row && targetOf(r) === d.target) : -1;
+      if (d && row < 0 && more) { elsewhere.current = true; if (!d.editing) setBody((typed) => typed || d.body); }
       if (!d || row < 0) return;
       if (state.current.chosen && !d.editing) { setBody((typed) => typed || d.body); setOwn(whoOf(d)); return; } // a word chosen meanwhile stays, with what was typed
       setChosen({ row, words: d.from === null || d.to === null ? null : { from: d.from, to: d.to } });
@@ -115,6 +119,7 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
   const keep = useCallback(async () => {
     if (!restored.current) return;
     const row = chosen && rows[chosen.row];
+    if (row && body.trim()) elsewhere.current = false; else if (elsewhere.current) return;
     const draft: Draft | null = row && body.trim() ? { target: targetOf(row), row: row.key, from: chosen.words?.from ?? null, to: chosen.words?.to ?? null, editing, body, who: own ?? (lesson ? [lesson] : null) } : null;
     await store.remember(draftKey, draft);
   }, [draftKey, chosen, body, editing, own, lesson, rows, store]);
@@ -204,9 +209,9 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
     <Screen>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ReaderTop title={plainTitle(book.title, book.name)} about={teacher ? under([teacher.name]) : "Under whom do you study?"} read={read} page={page} onPage={onPage}
-          open={top} onOpen={setTop} onContents={() => { setTop(null); setContents(true); }} onWho={() => { setTop(null); setPick("lesson"); }} />
+          open={top} onOpen={setTop} onContents={() => { setTop(null); if (more?.onContents) more.onContents(); else setContents(true); }} onWho={() => { setTop(null); setPick("lesson"); }} />
         <View style={{ flex: 1 }}>
-          <FlashList {...props} extraData={{ on, chosen, page, activeSection, color }}
+          <FlashList {...props} extraData={{ on, chosen, page, activeSection, color }} ListHeaderComponent={more?.head} ListFooterComponent={more?.foot} onEndReached={more?.onEnd} onEndReachedThreshold={1}
             renderItem={({ item, index }) => (
               <WriteRow row={item} index={index} notes={on.get(targetOf(item)) ?? NONE} dim={!!activeSection && activeSection !== item.section.key}
                 above={rows[index - 1]} words={chosen?.row === index ? chosen.words : null}

@@ -14,9 +14,11 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { makeSync, SyncContext, useBackup } from "../src/data/backup.tsx";
+import { fromShamela } from "../src/data/api.ts";
 import { openStore } from "../src/data/open.ts";
+import { Shamela } from "../src/data/shamela.ts";
 import type { Store } from "../src/data/store.ts";
-import { StoreContext } from "../src/data/use.tsx";
+import { ShamelaContext, StoreContext } from "../src/data/use.tsx";
 import { T } from "../src/ui/parts.tsx";
 import { AsksToDelete } from "../src/ui/delete-notes.tsx";
 import { AsksTeacher } from "../src/ui/take-notes.tsx";
@@ -32,19 +34,20 @@ export default function Layout() {
   const [fonts, fontError] = useFonts({ Amiri_400Regular, CormorantGaramond_600SemiBold, Figtree_400Regular, Figtree_600SemiBold, NotoNastaliqUrdu_400Regular, NotoNastaliqUrdu_700Bold });
   useEffect(() => { openStore().then(setStore, (e: unknown) => { console.error(e); setFailed(true); }); }, []);
   const sync = useMemo(() => store && makeSync(store), [store]);
-  useBackup(store, sync);
+  const shamela = useMemo(() => store && new Shamela(store, fromShamela), [store]);
+  useBackup(store, sync, shamela);
   const ready = (!!store && (fonts || !!fontError)) || failed;
   // the app's own splash carries on from the phone's as soon as its letters can be drawn
   useEffect(() => { if (fonts || fontError || failed) void SplashScreen.hideAsync(); }, [fonts, fontError, failed]);
   if (!fonts && !fontError && !failed) return null;
   if (!ready) return <Splash ready={false} />;
-  if (!store || !sync) return <View style={{ flex: 1, justifyContent: "center", padding: 32 }}><T>Your notes couldn't be opened. Close the app and open it again; nothing has been deleted.</T></View>;
+  if (!store || !sync || !shamela) return <View style={{ flex: 1, justifyContent: "center", padding: 32 }}><T>Your notes couldn't be opened. Close the app and open it again; nothing has been deleted.</T></View>;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.paper }}>
       <SafeAreaProvider>
         <KeyboardProvider>
           <SplashGone value={gone}><StoreContext value={store}>
-            <SyncContext value={sync}>
+            <SyncContext value={sync}><ShamelaContext value={shamela}>
               <StatusBar style="dark" />
               <Teachers><AsksTeacher><AsksToDelete>
               <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper }, animation: "slide_from_right" }}>
@@ -54,7 +57,7 @@ export default function Layout() {
                 <Stack.Screen name="revise/[id]" options={{ animation: "slide_from_bottom" }} />
               </Stack>
               </AsksToDelete></AsksTeacher></Teachers>
-            </SyncContext>
+            </ShamelaContext></SyncContext>
           </StoreContext></SplashGone>
         </KeyboardProvider>
       </SafeAreaProvider>

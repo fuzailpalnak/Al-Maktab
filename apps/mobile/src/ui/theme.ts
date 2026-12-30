@@ -1,6 +1,7 @@
 /** Every colour, typeface and size in the app. The look changes here; the screens only name these. */
 import { createContext, use } from "react";
 import type { TextStyle } from "react-native";
+import { isShamela, SHAMELA } from "../study/shamela.ts";
 
 export const color = {
   paper: "#FAFAF8", warm: "#F7E6E0", card: "#FFFFFF", sunk: "#F3F0EA", button: "#F0EDE8", line: "#E8E4DE",
@@ -37,7 +38,7 @@ export const covers: Tones[] = [rubric, ["#34649C", "#1F4A80", "#122F55"], ["#77
 const TEACHERS = ["#5B2C54", "#2A5A4D", "#1F4A80", "#7A4C0E", "#4A4843"], TEACHERS_NIGHT = ["#CDA3C6", "#8FC4B2", "#9DBCE4", "#DDB377", "#BDB8AE"];
 export const teacherTones = (page: Colors) => (page.onInk === nightPage.onInk ? TEACHERS_NIGHT : TEACHERS);
 /** Neighbours in the library differ, and so do books six apart. */
-export const coverOf = (bookId: number) => covers[(bookId + Math.floor(bookId / covers.length)) % covers.length]!;
+export const coverOf = (bookId: number) => covers[(isShamela(bookId) ? bookId - SHAMELA + 3 : bookId + Math.floor(bookId / covers.length)) % covers.length]!;
 
 export const font = {
   display: "CormorantGaramond_600SemiBold", text: "Figtree_400Regular", strong: "Figtree_600SemiBold",

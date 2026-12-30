@@ -3,6 +3,8 @@ import { createContext, use, useEffect, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
 import type { Session } from "@almaktab/contracts";
 import { NOTES, request, studyBook } from "./api.ts";
+import { isShamela } from "../study/shamela.ts";
+import type { Shamela } from "./shamela.ts";
 import type { Store } from "./store.ts";
 import { Sync, type Post, type Vault } from "./sync.ts";
 
@@ -27,21 +29,21 @@ export function useSync() {
 
 /** Backs up shortly after a change, when the app is opened again, and now and then while it stays open:
  *  seldom, as each time wakes the database, which sleeps after 5 minutes and is free only for so many hours a month. */
-export function useBackup(store: Store | undefined, sync: Sync | undefined): void {
+export function useBackup(store: Store | undefined, sync: Sync | undefined, shamela: Shamela | undefined): void {
   useEffect(() => { if (store) void fetchPlaces(store); }, [store]);
   useEffect(() => {
-    if (!store || !sync) return;
+    if (!store || !sync || !shamela) return;
     let soon: ReturnType<typeof setTimeout> | undefined;
-    const go = () => { if (sync.state.session) void sync.follow().then(() => fetchMissing(store, sync)); };
+    const go = () => { if (sync.state.session) void sync.follow().then(() => fetchMissing(store, sync, shamela)); };
     void sync.open().then(go);
     const changed = store.subscribe(() => {
       clearTimeout(soon);
-      soon = setTimeout(() => void sync.waiting().then((n) => { if (n) go(); else if (sync.state.session) void fetchMissing(store, sync); }), 3000); // signing in brings notes whose books are not here
+      soon = setTimeout(() => void sync.waiting().then((n) => { if (n) go(); else if (sync.state.session) void fetchMissing(store, sync, shamela); }), 3000); // signing in brings notes whose books are not here
     });
     const state = AppState.addEventListener("change", (s) => { if (s === "active") go(); });
     const often = setInterval(go, 30 * 60_000);
     return () => { clearTimeout(soon); clearInterval(often); changed(); state.remove(); };
-  }, [store, sync]);
+  }, [store, sync, shamela]);
 }
 /** Gets books again that an older app saved without the places of their footnotes. Once each time the app starts, and only if the library has them. */
 export async function fetchPlaces(store: Store): Promise<void> {
@@ -54,10 +56,16 @@ export async function fetchPlaces(store: Store): Promise<void> {
   }
 }
 /** On a new phone the notes arrive first; the books they were written in follow. */
-async function fetchMissing(store: Store, sync: Sync): Promise<void> {
+async function fetchMissing(store: Store, sync: Sync, shamela: Shamela): Promise<void> {
   if (sync.state.getting) return;
-  const ids = await store.missing();
+  const ids = [...await store.missing(), ...await store.lacking()];
+  let offline = false; // of our library; Shamela is another place
   try {
-    for (const [i, id] of ids.entries()) { sync.getting(ids.length - i); await store.saveBook(await studyBook(id)); }
-  } catch { /* tried again at the next backup */ } finally { sync.getting(0); }
+    for (const [i, id] of ids.entries()) {
+      sync.getting(ids.length - i);
+      try {
+        if (isShamela(id)) await shamela.restore(id); else if (!offline) await store.saveBook(await studyBook(id));
+      } catch { offline ||= !isShamela(id); /* tried again at the next backup */ }
+    }
+  } finally { sync.getting(0); }
 }

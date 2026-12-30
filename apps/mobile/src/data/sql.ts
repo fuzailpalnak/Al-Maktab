@@ -102,6 +102,12 @@ const MIGRATIONS = [`
   ) WITHOUT ROWID;
   CREATE INDEX texts_book ON texts (book_id);
   DELETE FROM meta WHERE key = 'searched';
+`, `
+  -- books of Shamela stand here part by part: books.data has only what they are and their contents. data is NULL until the part was fetched
+  CREATE TABLE parts (
+    book_id INTEGER NOT NULL, nth INTEGER NOT NULL, page INTEGER NOT NULL, page_end INTEGER NOT NULL, data TEXT, PRIMARY KEY (book_id, nth)
+  );
+  ALTER TABLE book_texts ADD COLUMN part INTEGER NOT NULL DEFAULT 0;   -- the part it stands in; 0 in books of our own library
 `];
 
 export async function migrate(db: Database): Promise<void> {

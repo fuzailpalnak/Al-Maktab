@@ -1,7 +1,8 @@
-import type { Book, StudyBook, Title } from "@almaktab/contracts";
+import type { Book, StudyBook, StudySection, Title } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
 import { isSection, kindsOf, ownText, rowsOf, targetOf, type Note, type Row, type Teacher } from "../study/model.ts";
 import { plainTitle, sameName, textName } from "../study/names.ts";
+import { isShamela, SHAMELA, type Chapter, type Part } from "../study/shamela.ts";
 import type { Database, Sql, Value } from "./sql.ts";
 
 export interface ShelfBook extends Pick<Book, "id" | "title" | "name" | "author" | "edition"> { notes: number; /** Those its notes are under */ teachers: string[]; /** On the same texts, written in other books */ linked: number }
@@ -18,6 +19,9 @@ const PAUSE = 3 * 3_600_000;
 export interface InBook { bookId: number; /** Null while the book is not on this phone */ name: string | null; notes: number; /** The newest of them, or the newest that has the words searched for */ note: string }
 /** A text or a title with notes, as it is listed: without its book open. */
 export interface NotedText { target: string; name: string; lang: string; text: string; /** The one noted in last first */ books: InBook[]; /** Of the newest note */ at: number }
+/** What is kept of a book of Shamela besides its parts. */
+export interface ShamelaBook extends StudyBook { chapters: Chapter[] }
+export interface PartHere extends Part { here: boolean; /** Letters it takes up */ size: number }
 /** One text to remember, and the book to show it from. */
 export interface ToRevise { target: string; bookId: number }
 
@@ -88,7 +92,51 @@ export class Store {
     });
     this.changed();
   }
-  async #index(sql: Sql, book: StudyBook): Promise<void> {
+  /** A book of Shamela and those of its parts that are given; the others are fetched when they are wanted. */
+  async saveShamela(book: ShamelaBook, parts: Part[], texts: StudySection[][]): Promise<void> {
+    await this.db.transaction(async (sql) => {
+      await sql.run(`INSERT INTO books (id, edition, title, name, author, added_at, data) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        book.id, book.edition, JSON.stringify(book.title), book.name, book.author, this.#now(), JSON.stringify(book));
+      for (let i = 0; i < parts.length; i += 200) {
+        const some = parts.slice(i, i + 200);
+        await sql.run(`INSERT OR IGNORE INTO parts (book_id, nth, page, page_end) VALUES ${some.map(() => "(?, ?, ?, ?)").join(", ")}`, ...some.flatMap((p, k): Value[] => [book.id, i + k, p.page, p.end]));
+      }
+      for (const [nth, sections] of texts.entries()) await this.#putPart(sql, book, nth, sections);
+    });
+    this.changed();
+  }
+  async savePart(book: ShamelaBook, nth: number, sections: StudySection[]): Promise<void> {
+    await this.db.transaction((sql) => this.#putPart(sql, book, nth, sections));
+    this.changed();
+  }
+  async #putPart(sql: Sql, book: ShamelaBook, nth: number, sections: StudySection[]): Promise<void> {
+    await sql.run("UPDATE parts SET data = ? WHERE book_id = ? AND nth = ?", JSON.stringify(sections), book.id, nth);
+    const keys = [...new Set(sections.flatMap((s) => [s.key, ...s.units.map((u) => u.key)]))];
+    for (let i = 0; i < keys.length; i += 200) {
+      const some = keys.slice(i, i + 200);
+      await sql.run(`INSERT OR IGNORE INTO book_texts (key, book_id, part) VALUES ${some.map(() => "(?, ?, ?)").join(", ")}`, ...some.flatMap((k): Value[] => [k, book.id, nth]));
+    }
+    await this.#index(sql, { ...book, sections }, false);
+  }
+  /** What a book of Shamela is, with its contents and without its text. */
+  async shamela(bookId: number): Promise<ShamelaBook | null> {
+    const row = isShamela(bookId) ? await this.db.get<{ data: string }>("SELECT data FROM books WHERE id = ?", bookId) : null;
+    return row && (JSON.parse(row.data) as ShamelaBook);
+  }
+  async parts(bookId: number): Promise<PartHere[]> {
+    return (await this.db.all<Part & { size: number | null }>("SELECT page, page_end AS end, length(data) AS size FROM parts WHERE book_id = ? ORDER BY nth", bookId)).map((p) => ({ ...p, here: p.size !== null, size: p.size ?? 0 }));
+  }
+  /** The text of one part, or null when it is not on this phone yet. */
+  async partOf(bookId: number, nth: number): Promise<StudySection[] | null> {
+    const row = await this.db.get<{ data: string | null }>("SELECT data FROM parts WHERE book_id = ? AND nth = ?", bookId, nth);
+    return row?.data ? JSON.parse(row.data) as StudySection[] : null;
+  }
+  /** Texts of a book that have notes and are not on this phone. */
+  async awayIn(bookId: number): Promise<string[]> {
+    return (await this.db.all<{ target: string }>(`SELECT DISTINCT target FROM notes WHERE book_id = ? AND deleted = 0 AND target NOT IN (SELECT key FROM book_texts WHERE book_id = ?)`, bookId, bookId)).map((r) => r.target);
+  }
+  /** `fresh`: nothing of the book is listed any more but this. */
+  async #index(sql: Sql, book: StudyBook, fresh = true): Promise<void> {
     const texts = new Map<string, { name: string; lang: string; text: string; search: string }>();
     for (const { section, unit, title, words, lang } of rowsOf(book)) {
       const key = unit?.key ?? section.key, first = texts.get(key);
@@ -97,17 +145,17 @@ export class Store {
       if (first) first.search += ` ${search}`;
       else texts.set(key, { name: unit ? textName(unit, kindsOf(unit)) : "Title", lang, text: unit ? ownText(unit).split(" ").slice(0, 40).join(" ") : words.join(" "), search });
     }
-    await sql.run("DELETE FROM texts WHERE book_id = ?", book.id);
+    if (fresh) await sql.run("DELETE FROM texts WHERE book_id = ?", book.id);
     const all = [...texts].map(([key, t]): Value[] => [key, book.id, t.name, t.lang, t.text, t.search]);
     for (let i = 0; i < all.length; i += 100) {
       const some = all.slice(i, i + 100);
-      await sql.run(`INSERT INTO texts (key, book_id, name, lang, text, search) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
+      await sql.run(`INSERT OR IGNORE INTO texts (key, book_id, name, lang, text, search) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
     }
   }
   /** Books that were on the phone before their texts and titles could be searched and listed. */
   async indexOld(): Promise<void> {
     let some = false;
-    for (const { id } of await this.db.all<{ id: number }>("SELECT id FROM books WHERE id NOT IN (SELECT book_id FROM texts)")) {
+    for (const { id } of await this.db.all<{ id: number }>("SELECT id FROM books WHERE id < ? AND id NOT IN (SELECT book_id FROM texts)", SHAMELA)) {
       const book = await this.book(id);
       if (book) { await this.db.transaction((sql) => this.#index(sql, book)); some = true; }
     }
@@ -117,9 +165,13 @@ export class Store {
   async withoutPlaces(): Promise<number[]> {
     return (await this.db.all<{ id: number }>(`SELECT id FROM books WHERE instr(data, '"footnotes":[{') > 0 AND instr(data, '"word":') = 0`)).map((r) => r.id);
   }
-  async book(id: number): Promise<StudyBook | null> {
-    const row = await this.db.get<{ data: string }>("SELECT data FROM books WHERE id = ?", id);
-    return row && (JSON.parse(row.data) as StudyBook);
+  /** A book as far as it is on this phone. Of a book of Shamela, which can be long, only the parts with these `targets`, if any are given. */
+  async book(id: number, targets?: string[]): Promise<StudyBook | null> {
+    const row = await this.db.get<{ data: string }>("SELECT data FROM books WHERE id = ?", id), book = row && (JSON.parse(row.data) as StudyBook);
+    if (!book || !isShamela(id)) return book;
+    const parts = await this.db.all<{ data: string }>(`SELECT data FROM parts WHERE book_id = ? AND data IS NOT NULL
+      ${targets ? "AND nth IN (SELECT part FROM book_texts WHERE book_id = ? AND key IN (SELECT value FROM json_each(?)))" : ""} ORDER BY nth`, id, ...(targets ? [id, JSON.stringify(targets)] : []));
+    return { ...book, sections: parts.flatMap((p) => JSON.parse(p.data) as StudySection[]) };
   }
 
   /** The book to go on with: the one open last, or the one added last. */
@@ -129,9 +181,14 @@ export class Store {
     if (!book) return null;
     return { book, far: last?.bookId === book.id ? last.far ?? 0 : 0 };
   }
-  /** Books that notes were written in and that are not on this phone yet. */
+  /** Books that notes were written in and that are not on this phone yet. Those of our own library first: they come at once. */
   async missing(): Promise<number[]> {
-    return (await this.db.all<{ id: number }>("SELECT DISTINCT book_id AS id FROM notebooks WHERE deleted = 0 AND book_id NOT IN (SELECT id FROM books)")).map((r) => r.id);
+    return (await this.db.all<{ id: number }>("SELECT DISTINCT book_id AS id FROM notebooks WHERE deleted = 0 AND book_id NOT IN (SELECT id FROM books) ORDER BY id")).map((r) => r.id);
+  }
+  /** Long books that are here without some of the parts their notes stand on. */
+  async lacking(): Promise<number[]> {
+    return (await this.db.all<{ id: number }>(`SELECT DISTINCT p.book_id AS id FROM parts p JOIN notes n ON n.book_id = p.book_id AND n.deleted = 0
+      WHERE p.data IS NULL AND n.target NOT IN (SELECT key FROM book_texts WHERE book_id = p.book_id)`)).map((r) => r.id);
   }
 
   // --- teachers ---
@@ -253,7 +310,7 @@ export class Store {
   async textOf(target: string): Promise<Row | null> {
     const from = await this.db.get<{ id: number }>(`SELECT t.book_id AS id FROM book_texts t WHERE t.key = ?
       ORDER BY (SELECT count(*) FROM notes n WHERE n.target = t.key AND n.book_id = t.book_id AND n.deleted = 0) DESC, t.book_id LIMIT 1`, target);
-    const book = from && await this.book(from.id);
+    const book = from && await this.book(from.id, [target]);
     return book ? rowsOf(book).find((r) => targetOf(r) === target) ?? null : null;
   }
 

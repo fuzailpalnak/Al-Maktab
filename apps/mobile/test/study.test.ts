@@ -153,7 +153,7 @@ test("one note under several teachers, from the first one to none left out", asy
 test("notes from before keep their teacher, two notebooks under one name are one teacher, and what was being typed is kept", async () => {
   const store = await freshStore();
   await store.saveBook(book(5, amal));
-  await store.db.exec(`CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 4;
+  await store.db.exec(`DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 4;
     INSERT INTO notebooks (id, book_id, professor, started_at, updated_at) VALUES ('old', 5, 'Ustadh Bilal', 1, 1), ('new', 5, 'Ustadh Bilal', 2, 2), ('m', 5, 'Ustadha Maryam', 3, 3);
     INSERT INTO notes (id, notebook_id, book_id, target, quote, heading, body, search, created_at, updated_at) VALUES ('1', 'old', 5, 't:1', '', '', 'one', 'one', 10, 10), ('2', 'new', 5, 't:1', '', '', 'two', 'two', 20, 20);
     INSERT INTO meta (key, value) VALUES ('draft:new', '{"target":"t:1","row":"s:5:one/0","from":null,"to":null,"editing":null,"body":"half a no"}')`);
@@ -307,7 +307,7 @@ test("a phone that had books before the notes were listed by text gets them list
   const store = await freshStore();
   await store.saveBook(book(5, amal));
   await store.addNote({ notebooks: [await store.start(5, "X")], target: "t:1", from: null, to: null, quote: "", heading: "h", body: "kept" });
-  await store.db.exec("DROP TABLE texts; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 3");
+  await store.db.exec("DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; DROP TABLE texts; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 3");
   await migrate(store.db); await store.indexOld();
   assert.deepEqual((await store.notedTexts()).map((t) => [t.name, t.text, t.books[0]!.notes]), [["Saying", wordsOf(amal).join(" "), 1]]);
   assert.equal((await store.notedTexts("ملة")).length, 1);

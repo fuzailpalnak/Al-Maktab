@@ -16,8 +16,7 @@ import { color, script } from "../../src/ui/theme.ts";
 /** Where studying a book begins: every text of it that has notes, in the order of the book; of all teachers, or of one. */
 export default function StudyList() {
   const params = useLocalSearchParams<{ id: string; cover?: string }>(), id = Number(params.id), router = useRouter(), takeNotes = useTakeNotes(), insets = useSafeAreaInsets();
-  const book = useStored((s) => s.book(id), [id]);
-  const found = useStored(async (s) => ({ notes: await s.notesForBook(id), at: await s.recall<string>(`study:${id}`) }), [id]);
+  const found = useStored(async (s) => { const notes = await s.notesForBook(id); return { notes, at: await s.recall<string>(`study:${id}`), book: await s.book(id, notes.map((n) => n.target)) }; }, [id]), book = found?.book;
   const [wanted, setOnly] = useState<string | null>(null);
   const names = useMemo(() => { const s = new Set(found?.notes.flatMap((n) => n.teachers)); return [...s]; }, [found]);
   const only = wanted && names.includes(wanted) ? wanted : null; // the last note under someone can be gone meanwhile

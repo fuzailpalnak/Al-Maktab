@@ -201,7 +201,7 @@ function Footnotes({ notes, unit: { footnotes, lang }, unit, open, onToggle, sca
   );
 }
 /** Says once where it stands, as soon as it is there. */
-function Opened({ children, onReveal }: { children: ReactNode; onReveal?: (y: number, height: number) => void }) {
+export function Opened({ children, onReveal }: { children: ReactNode; onReveal?: (y: number, height: number) => void }) {
   const view = useRef<ComponentRef<typeof View>>(null), [told, setTold] = useState(false);
   return <View ref={view} collapsable={false} onLayout={() => { if (told) return; setTold(true); view.current?.measureInWindow((_x, y, _w, h) => onReveal?.(y, h)); }}>{children}</View>;
 }

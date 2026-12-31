@@ -226,6 +226,11 @@ export const SyncNote = Type.Object({
   also: Type.Optional(Type.Array(Id, { maxItems: 100, description: "Notebooks of the other teachers it was learned under. An older app does not send it: what is known stays" })),
 });
 export type SyncNote = Static<typeof SyncNote>;
+const Key = Type.String({ minLength: 1, maxLength: 200 });
+export const SyncAnswer = Type.Object({
+  a: Key, b: Key, rev: Rev, deleted: Type.Boolean({ description: "Taken back: as if nothing was said" }), updatedAt: Time, same: Type.Boolean(),
+}, { description: "What a person said of two texts, a before b: that they are the same, or not" });
+export type SyncAnswer = Static<typeof SyncAnswer>;
 
 export const SYNC_BATCH = 200;
 /** Notes of about this many bytes go in one message, each way: a host may refuse one above 4.5 MB (Vercel does). */
@@ -233,11 +238,12 @@ export const SYNC_BYTES = 1_500_000;
 export const SyncRequest = Type.Object({
   since: Type.Integer({ minimum: 0, description: "The `rev` of the last reply; 0 for everything" }),
   notebooks: Type.Array(SyncNotebook, { maxItems: SYNC_BATCH }), notes: Type.Array(SyncNote, { maxItems: SYNC_BATCH }),
+  answers: Type.Optional(Type.Array(SyncAnswer, { maxItems: SYNC_BATCH, description: "An older app does not send it, and gets none" })),
 }, { description: "What changed on the phone since it last synced" });
 export type SyncRequest = Static<typeof SyncRequest>;
 export const SyncReply = Type.Object({
   rev: Type.Integer({ description: "Pass as `since` next time" }), more: Type.Boolean({ description: "Ask again at once" }),
-  notebooks: Type.Array(SyncNotebook), notes: Type.Array(SyncNote),
+  notebooks: Type.Array(SyncNotebook), notes: Type.Array(SyncNote), answers: Type.Optional(Type.Array(SyncAnswer)),
 }, { description: "Everything newer than `since`, the phone's own changes among it" });
 export type SyncReply = Static<typeof SyncReply>;
 

@@ -15,6 +15,7 @@ import { Contents } from "../ui/contents.tsx";
 import { NoteMeta } from "../ui/note-meta.tsx";
 import { Undo } from "../ui/note-row.tsx";
 import { Button, Fade, Icon, IconButton, sheet, T } from "../ui/parts.tsx";
+import { AlsoNoted } from "./also-noted.tsx";
 import type { More } from "./by-part.tsx";
 import { ReaderTop, type Open } from "../ui/reader-top.tsx";
 import { Screen } from "../ui/screen.tsx";
@@ -42,7 +43,7 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
   const [lesson, setLesson] = useState(given), teacher = teachers.find((t) => !!lesson && t.ids.includes(lesson));
   const nameOf = (ids: string[]) => teachers.filter((t) => ids.some((id) => t.ids.includes(id))).map((t) => t.name);
   const stored = useStored((s) => s.notesIn(book.id), [book.id]), notes = stored ?? NONE;
-  const on = useMemo(() => byTarget(notes), [notes]);
+  const on = useMemo(() => byTarget(notes), [notes]), fromOthers = useStored((s) => s.notesElsewhere(book.id), [book.id]), others = useMemo(() => byTarget(fromOthers ?? NONE), [fromOthers]), names = useStored((s) => s.bookNames(), []);
   const field = useRef<ComponentRef<typeof TextInput>>(null), wanted = useRef(false);
   /** Opens the keyboard, now or as soon as the field is there: on a slow phone the writing bar comes later than this. */
   const write = useCallback(() => {
@@ -211,9 +212,9 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
         <ReaderTop title={plainTitle(book.title, book.name)} about={teacher ? under([teacher.name]) : "Under whom do you study?"} read={read} page={page} onPage={onPage}
           open={top} onOpen={setTop} onContents={() => { setTop(null); if (more?.onContents) more.onContents(); else setContents(true); }} onWho={() => { setTop(null); setPick("lesson"); }} />
         <View style={{ flex: 1 }}>
-          <FlashList {...props} extraData={{ on, chosen, page, activeSection, color }} ListHeaderComponent={more?.head} ListFooterComponent={more?.foot} onEndReached={more?.onEnd} onEndReachedThreshold={1}
+          <FlashList {...props} extraData={{ on, others, names, chosen, page, activeSection, color }} ListHeaderComponent={more?.head} ListFooterComponent={more?.foot} onEndReached={more?.onEnd} onEndReachedThreshold={1}
             renderItem={({ item, index }) => (
-              <WriteRow row={item} index={index} notes={on.get(targetOf(item)) ?? NONE} dim={!!activeSection && activeSection !== item.section.key}
+              <WriteRow row={item} index={index} notes={on.get(targetOf(item)) ?? NONE} elsewhere={others.get(targetOf(item)) ?? NONE} names={names} dim={!!activeSection && activeSection !== item.section.key}
                 above={rows[index - 1]} words={chosen?.row === index ? chosen.words : null}
                 onTap={tap} onSlide={slide} onReveal={reveal} page={page}
                 onSee={see} />
@@ -291,10 +292,10 @@ function Quote({ text, lang }: { text: string; lang: string }) {
 }
 
 interface WriteRowProps {
-  row: Row; index: number; notes: Note[]; dim: boolean; above: Row | undefined; words: Range | null; page: Page;
+  row: Row; index: number; notes: Note[]; /** Written in other books on the same text */ elsewhere: Note[]; names: Map<number, string> | undefined; dim: boolean; above: Row | undefined; words: Range | null; page: Page;
   onTap: (row: number, word: number) => void; onSlide: (row: number, words: Range, done: boolean) => void; onReveal: (y: number, height: number) => void; onSee: (row: number) => void;
 }
-function WriteRow({ row, index, notes, dim, above, words: lit, page, onTap, onSlide, onReveal, onSee }: WriteRowProps) {
+function WriteRow({ row, index, notes, elsewhere, names, dim, above, words: lit, page, onTap, onSlide, onReveal, onSee }: WriteRowProps) {
   const color = useColor(), marks = useMemo(() => marksOf(notes, row.words), [notes, row]), whole = notes.filter((n) => n.from === null);
   const look = useMemo<Look>(() => ({ noted: marks.words, whole: marks.whole, lit, studying: false }), [marks, lit?.from, lit?.to]);
   const tap = useCallback((w: number) => onTap(index, w), [onTap, index]);
@@ -302,6 +303,7 @@ function WriteRow({ row, index, notes, dim, above, words: lit, page, onTap, onSl
   return (
     <RowView row={row} above={above} page={page} look={look} onTap={tap} onSlide={slide} onReveal={onReveal} dim={dim}>
       {whole.length > 0 && <Button look="bare" tone={color.accent} style={{ alignSelf: row.lang === "en" ? "flex-start" : "flex-end", paddingHorizontal: 0 }} onPress={() => onSee(index)}>{`${count(whole.length, "note")} on the whole ${nounOf(row.unit)}`}</Button>}
+      {elsewhere.length > 0 && <AlsoNoted notes={elsewhere} row={row} names={names} onReveal={onReveal} />}
     </RowView>
   );
 }

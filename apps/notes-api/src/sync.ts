@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { SYNC_BATCH, SYNC_BYTES, type SyncNote, type SyncNotebook, type SyncReply, type SyncRequest } from "@almaktab/contracts";
+import { SYNC_BATCH, SYNC_BYTES, type SyncAnswer, type SyncNote, type SyncNotebook, type SyncReply, type SyncRequest } from "@almaktab/contracts";
 import type pg from "pg";
 
 const NOTEBOOK = `id, rev, deleted, updated_at AS "updatedAt", book_id AS "bookId", professor, started_at AS "startedAt"`;
 const NOTE = `id, rev, deleted, updated_at AS "updatedAt", notebook_id AS "notebookId", book_id AS "bookId", target,
               word_from AS "from", word_to AS "to", quote, heading, body, created_at AS "createdAt", coalesce(also, '{}') AS also`;
+
+const ANSWER = `a, b, rev, updated_at AS "updatedAt", coalesce(same, false) AS same, same IS NULL AS deleted`;
 
 /** Deleted notes keep their words this long, in case of a mistake; then only the mark stays, for phones that have not heard of it. */
 const KEEP_DELETED = 30 * 86_400_000;
@@ -18,7 +20,7 @@ function copyId(note: SyncNote): string {
 }
 
 /** At most, an Arabic letter being two bytes and a few signs three. */
-const bytes = (r: SyncNotebook | SyncNote) => 600 + ("body" in r ? 3 * (r.quote.length + r.heading.length + r.body.length) + 40 * (r.also?.length ?? 0) : 0);
+const bytes = (r: SyncNotebook | SyncNote | SyncAnswer) => 600 + ("body" in r ? 3 * (r.quote.length + r.heading.length + r.body.length) + 40 * (r.also?.length ?? 0) : 0);
 
 /** Under whom both versions of a note were learned: whom two phones added are all kept. */
 const together = (old: SyncNote, n: SyncNote) => [...new Set([...(old.also ?? []), n.notebookId, ...(n.also ?? [])])].filter((id) => id !== old.notebookId);
@@ -45,6 +47,14 @@ export async function sync(db: pg.Pool, userId: number, request: SyncRequest, li
           ON CONFLICT (user_id, id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, updated_at = excluded.updated_at, professor = excluded.professor`,
         [userId, n.id, ++rev, n.deleted, n.updatedAt, n.bookId, n.professor, n.startedAt]);
       }
+    }
+
+    for (const n of request.answers ?? []) {
+      // the later word of a person stands, as with a notebook
+      const { rowCount } = await client.query(`INSERT INTO answers (user_id, a, b, rev, updated_at, same) VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (user_id, a, b) DO UPDATE SET rev = excluded.rev, updated_at = excluded.updated_at, same = excluded.same WHERE answers.rev <= $7 OR answers.updated_at < excluded.updated_at`,
+      [userId, n.a, n.b, rev + 1, n.updatedAt, n.deleted ? null : n.same, n.rev]);
+      if (rowCount) rev++;
     }
 
     if (request.notes.length) {
@@ -80,18 +90,22 @@ export async function sync(db: pg.Pool, userId: number, request: SyncRequest, li
     const above = [userId, request.since, SYNC_BATCH + 1];
     const notebooks = (await client.query<SyncNotebook>(`SELECT ${NOTEBOOK} FROM notebooks WHERE user_id = $1 AND rev > $2 ORDER BY rev LIMIT $3`, above)).rows;
     const notes = (await client.query<SyncNote>(`SELECT ${NOTE} FROM notes WHERE user_id = $1 AND rev > $2 ORDER BY rev LIMIT $3`, above)).rows;
+    // an app that does not know them must not count them as seen: it asks for everything again once it does
+    const answers = request.answers ? (await client.query<SyncAnswer>(`SELECT ${ANSWER} FROM answers WHERE user_id = $1 AND rev > $2 ORDER BY rev LIMIT $3`, above)).rows : [];
     // what became of everything this phone sent, also where another version stood
     const sent = async <T extends { id: string }>(columns: string, table: string, rows: { id: string }[]) =>
       rows.length ? (await client.query<T>(`SELECT ${columns} FROM ${table} WHERE user_id = $1 AND id = ANY($2)`, [userId, rows.map((r) => r.id)])).rows : [];
     const ownNotebooks = await sent<SyncNotebook>(NOTEBOOK, "notebooks", request.notebooks), ownNotes = await sent<SyncNote>(NOTE, "notes", request.notes);
+    const ownAnswers = request.answers?.length ? (await client.query<SyncAnswer>(`SELECT ${ANSWER} FROM answers WHERE user_id = $1 AND (a, b) IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
+      [userId, request.answers.map((n) => n.a), request.answers.map((n) => n.b)])).rows : [];
     await client.query("COMMIT");
-    // one line through both kinds: nothing beyond it is sent, so nothing is skipped next time
-    const line = [...notebooks, ...notes].sort((a, b) => a.rev - b.rev);
+    // one line through all kinds: nothing beyond it is sent, so nothing is skipped next time
+    const line = [...notebooks, ...notes, ...answers].sort((a, b) => a.rev - b.rev);
     let size = 0;
     const over = line.findIndex((r, i) => i === SYNC_BATCH || ((size += bytes(r)) > SYNC_BYTES && i > 0)), more = over > 0;
     const upTo = more ? line[over - 1]!.rev : rev;
-    const reply = <T extends { id: string; rev: number }>(news: T[], own: T[]) => [...new Map([...news.filter((r) => r.rev <= upTo), ...own].map((r) => [r.id, r])).values()];
-    return { rev: upTo, more, notebooks: reply(notebooks, ownNotebooks), notes: reply(notes, ownNotes) };
+    const reply = <T extends { rev: number }>(news: T[], own: T[], id: (row: T) => string) => [...new Map([...news.filter((r) => r.rev <= upTo), ...own].map((r) => [id(r), r])).values()];
+    return { rev: upTo, more, notebooks: reply(notebooks, ownNotebooks, (n) => n.id), notes: reply(notes, ownNotes, (n) => n.id), ...(request.answers && { answers: reply(answers, ownAnswers, (n) => `${n.a} ${n.b}`) }) };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw error;

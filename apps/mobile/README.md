@@ -17,6 +17,22 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 - **A note hangs on a text, not on a page.** Every verse, hadith and saying has a permanent key (`t:…`) that is the
   same in every book that prints it; other paragraphs (`p:…`) and sections (`s:…`) have keys in their own book. So a
   note shows wherever its text stands, and stays when a book is extracted again.
+- **The same text in other words or another book** is found by `src/study/links.ts`: its Arabic words are laid beside those of every text
+  here, so a chain before it, more text after it, harakat and spelling do not matter. `same` is linked without asking; `ask` needs a person,
+  as من صام رمضان and من قام رمضان are two hadith with one word between them. **A wrong link is worse than a missed one.** Verses are known
+  by their words (`src/study/quran.ts`), and by the surah and number after them where the words stand in several places: books misprint
+  numbers. `src/study/quran-text.ts` is the file of the Tanzil Project (tanzil.net) letter for letter, with its notice; its terms forbid changing
+  it and ask for the link on the help page. A test holds it to its checksum. `src/data/linking.ts` calls `store.link()` a moment
+  after every change; it compares only what is new, in steps of about 10 ms, and keeps the pairs in the table `links`.
+  - What a person said of two texts (`answers`: the same, not the same, or taken back) goes before what was found. Only this is backed up: links
+    are found again on every phone.
+  - Texts are linked in pairs, never in chains: a verse in two hadith does not make those one. Notes stay on their own text, and links only
+    show them together: in a lesson as one line, "Also noted in…" (`src/reader/also-noted.tsx`), in Study under the name of their book
+    (`notesElsewhere` in the store gives them the key of the text in this book), and in Notes as one row and one page.
+  - "Is this the same text?" (`src/ui/same-text.tsx`) stands only on the text's page in Notes, and only when both texts have notes. Its two buttons
+    look alike on purpose: nobody should be pushed to Yes. By hand any two texts can be linked there (`src/ui/link-text.tsx`).
+  - `test/links.test.ts` holds it to 301 texts of our library that print their number in al-Bukhari, against those hadith from Shamela
+    (`test/fixtures/bukhari.json`): run it after every change to the rules, and never lower its numbers to make it pass.
 - **Taking a note** is the same everywhere: tap a word of a text or of a title, or slide across them, from first to last for
   all of it. Nothing on the page itself is a button for notes.
   `app/welcome.tsx`, the hint in the reader and the help pages teach this: change them together with it.
@@ -40,9 +56,12 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 - **The page** (`src/reader/row-view.tsx`, for both): sections stand in ink under a line with the star, those inside them in a
   lighter tone under a plain line. Printed numbers are left out. What is on the book's first page is set as a title page.
   `src/reader/book-list.ts` finds and keeps the place in the book.
-- **The library** (`app/library.tsx`) fetches the names of the books, never the books. The last list shows at once while the new one
+- **Getting a book** begins with which library (`app/library/index.tsx`): that of Sheikh Abu Zaid, which is our own, or Shamela. Names and
+  colours of both are in `src/ui/libraries.ts`. `app/library/[from].tsx` shows one of them and never searches the other, so that it is
+  always clear where a book comes from; an Arabic name that our library does not have can be looked for in Shamela with one tap.
+- **Our library** fetches the names of the books, never the books. The last list shows at once while the new one
   is on its way; one book is fetched when it is added, and only added books are on the phone (about 0.3 MB each).
-- **Books of Shamela** (shamela.ws) are found with the same search field, by their Arabic names. The phone fetches them from Shamela
+- **Books of Shamela** (shamela.ws) are found by their Arabic names. The phone fetches them from Shamela
   itself and keeps them; **they never reach our servers or databases**, only the notes do. Their number is 1,000,000,000 plus the one at
   Shamela, so the notes server treats them like any other book.
   - `src/study/shamela.ts` reads Shamela's pages into sections and texts (pure, tested), `src/data/shamela.ts` fetches, four requests at a
@@ -52,7 +71,7 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
     (`src/ui/chapters.tsx`), then what is opened, then the next pages while reading (`src/reader/by-part.tsx`). Study, Notes and Revise
     open only the parts that have notes.
   - The keys of its texts and titles say on which page they stand (`p:<book>:<page>:…`), so a new phone fetches the pages with notes again.
-    They are its own: a hadith in it is not yet linked with the same one in our library.
+    They are its own: a hadith in it is found in our library by its words, see above.
   - A browser is not let in by Shamela: there `metro.config.cjs` passes the requests on. Restart `npm run mobile` after changing that file.
 - **Waiting** is shown by `src/ui/loading.tsx`: `Loading` for a screen (only after a moment, so that quick ones do not flicker),
   `Working` for a line, and `busy` on a `Button` for what it began, which also keeps it from being pressed twice.
@@ -60,7 +79,7 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   These come from `created_at` and the notebooks, so older notes have them too, and they are backed up.
 - **Footnotes** have their number after the word they explain (`word` in the library's answer) and open right under the
   text. Books saved before the library knew the word are fetched again when the app starts (`fetchPlaces`).
-- **Notes** (`app/(tabs)/notes.tsx`) lists every text and title with notes once, however many books print it, and under it each
+- **Notes** (`app/(tabs)/notes.tsx`) lists every text and title with notes once, however many books print it, also in other words, and under it each
   book it was noted in, by name, with a note from there. `app/text/[key].tsx` shows one with all notes on it, book by book, and
   those on a word when it is tapped. What a text is called comes from the table `texts`, made from the book whenever it is saved
   (`#index` in `src/data/store.ts`). The library marks only verses; the rest is told by the words (`kindsOf` in `src/study/model.ts`).

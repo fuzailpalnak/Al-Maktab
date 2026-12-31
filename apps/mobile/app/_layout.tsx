@@ -15,6 +15,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { makeSync, SyncContext, useBackup } from "../src/data/backup.tsx";
 import { fromShamela } from "../src/data/api.ts";
+import { keepLinking } from "../src/data/linking.ts";
 import { openStore } from "../src/data/open.ts";
 import { Shamela } from "../src/data/shamela.ts";
 import type { Store } from "../src/data/store.ts";
@@ -36,6 +37,7 @@ export default function Layout() {
   const sync = useMemo(() => store && makeSync(store), [store]);
   const shamela = useMemo(() => store && new Shamela(store, fromShamela), [store]);
   useBackup(store, sync, shamela);
+  useEffect(() => (store ? keepLinking(store) : undefined), [store]);
   const ready = (!!store && (fonts || !!fontError)) || failed;
   // the app's own splash carries on from the phone's as soon as its letters can be drawn
   useEffect(() => { if (fonts || fontError || failed) void SplashScreen.hideAsync(); }, [fonts, fontError, failed]);

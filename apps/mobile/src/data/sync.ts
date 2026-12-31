@@ -1,4 +1,4 @@
-import type { Me, Session, SignIn, SyncNote, SyncNotebook, SyncReply, SyncRequest } from "@almaktab/contracts";
+import type { Me, Session, SignIn, SyncAnswer, SyncNote, SyncNotebook, SyncReply, SyncRequest } from "@almaktab/contracts";
 import type { Sql } from "./sql.ts";
 import { searchText, type Store } from "./store.ts";
 
@@ -128,13 +128,13 @@ export class Sync {
   /** As if nothing here had ever been sent. */
   async #unsent(): Promise<void> {
     await this.#store.db.transaction(async (sql) => {
-      await sql.exec("UPDATE notebooks SET rev = 0, dirty = 1; UPDATE notes SET rev = 0, dirty = 1; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked')");
+      await sql.exec("UPDATE notebooks SET rev = 0, dirty = 1; UPDATE notes SET rev = 0, dirty = 1; UPDATE answers SET rev = 0, dirty = 1; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked')");
     });
   }
   async #forget() {
     await this.#vault.write(null);
     await this.#store.db.transaction(async (sql) => {
-      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked', 'last') OR key LIKE 'draft:%' OR key LIKE 'lessons:%'");
+      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM answers; DELETE FROM links; DELETE FROM met; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked', 'last') OR key LIKE 'draft:%' OR key LIKE 'lessons:%'");
     });
     this.#set({ session: null, owner: null, at: null, error: "" });
     this.#store.changed();
@@ -142,6 +142,10 @@ export class Sync {
   /** How many notes are only on this phone. */
   async waiting(): Promise<number> {
     return (await this.#store.db.get<{ n: number }>("SELECT count(*) AS n FROM notes WHERE dirty = 1"))!.n;
+  }
+  /** Whether anything here is newer than on the server, also what is not a note. */
+  async unsent(): Promise<boolean> {
+    return !!(await this.#store.db.get("SELECT 1 FROM notes WHERE dirty = 1 UNION ALL SELECT 1 FROM answers WHERE dirty = 1 LIMIT 1"));
   }
 
   /** How many notes there are on this phone. */
@@ -181,7 +185,7 @@ export class Sync {
       const waiting = await read(notes);
       let size = 0;
       const fitting = waiting.filter((n, i) => (size += bytes(n)) <= BYTES || i === 0);
-      const body: SyncRequest = { since, notebooks: await read(notebooks), notes: fitting };
+      const body: SyncRequest = { since, notebooks: await read(notebooks), notes: fitting, answers: (await db.all<SyncAnswer>(`SELECT a, b, rev, updated_at AS updatedAt, same FROM answers WHERE dirty = 1 ORDER BY updated_at LIMIT ${BATCH}`)).map((n) => ({ ...n, same: !!n.same, deleted: n.same === null })) };
       const reply = await this.#post<SyncReply>("/v1/sync", body, token);
       let old = 0;
       await db.transaction(async (sql) => {
@@ -195,10 +199,11 @@ export class Sync {
             await sql.run("UPDATE notes SET rev = ? WHERE id = ?", n.rev, n.id);
           } else await take(sql, notes, n, mine ?? sent.get(n.id));
         }
+        for (const n of reply.answers ?? []) await takeAnswer(sql, n, body.answers!.find((x) => x.a === n.a && x.b === n.b));
         await this.#store.remember("since", reply.rev, sql);
       });
-      if (reply.notebooks.length || reply.notes.length) this.#store.changed();
-      more = reply.more || !old && (waiting.length === BATCH || fitting.length < waiting.length || body.notebooks.length === BATCH);
+      if (reply.notebooks.length || reply.notes.length || reply.answers?.length) this.#store.changed();
+      more = reply.more || !old && (waiting.length === BATCH || fitting.length < waiting.length || body.notebooks.length === BATCH || !!reply.answers && body.answers!.length === BATCH);
     }
   }
 }
@@ -216,4 +221,11 @@ async function take<T extends SyncNote | SyncNotebook>(sql: Sql, kind: Kind<T>, 
   await sql.run(`INSERT INTO ${kind.table} (id, dirty, ${columns.join(", ")}) VALUES (?, 0, ${columns.map(() => "?").join(", ")})
     ON CONFLICT (id) DO UPDATE SET dirty = 0, ${columns.map((c) => `${c} = excluded.${c}`).join(", ")}`,
   row.id, row.rev, row.deleted ? 1 : 0, row.updatedAt, ...kind.values(row));
+}
+/** The same for an answer: of two, the later one stands. A server from before there were any sends none, and they wait here. */
+async function takeAnswer(sql: Sql, row: SyncAnswer, sent: SyncAnswer | undefined): Promise<void> {
+  const here = await sql.get<{ dirty: number; updated_at: number }>("SELECT dirty, updated_at FROM answers WHERE a = ? AND b = ?", row.a, row.b);
+  if (here?.dirty && here.updated_at !== sent?.updatedAt && here.updated_at >= row.updatedAt) await sql.run("UPDATE answers SET rev = ? WHERE a = ? AND b = ?", row.rev, row.a, row.b);
+  else await sql.run(`INSERT INTO answers (a, b, same, updated_at, rev, dirty) VALUES (?, ?, ?, ?, ?, 0)
+    ON CONFLICT (a, b) DO UPDATE SET same = excluded.same, updated_at = excluded.updated_at, rev = excluded.rev, dirty = 0`, row.a, row.b, row.deleted ? null : row.same ? 1 : 0, row.updatedAt, row.rev);
 }

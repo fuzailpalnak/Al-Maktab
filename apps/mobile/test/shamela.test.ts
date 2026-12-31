@@ -118,6 +118,9 @@ test("notes on a long book open only the parts they stand on, and bring those pa
   await one.addNote({ ...note, notebooks: [notebook], target: text!.key });
   assert.deepEqual((await one.notedTexts()).map((t) => t.text), [text!.lines[0]!.text]);
   assert.equal((await one.textOf(text!.key))!.unit!.key, text!.key);
+  await one.db.exec("DELETE FROM texts"); // as after an update that lists them anew
+  await one.indexOld();
+  assert.deepEqual((await one.notedTexts()).map((t) => t.text), [text!.lines[0]!.text]);
   const studied = (await one.book(BOOK, [text!.key]))!, parts = await one.parts(BOOK);
   assert.ok(studied.sections.every((s) => s.page >= parts[4]!.page && s.page <= parts[4]!.end));
 

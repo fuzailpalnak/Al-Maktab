@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Store } from "../../src/data/store.ts";
 import { useStore } from "../../src/data/use.tsx";
 import { historyOf, rowsOf, targetOf, type Note, type Row } from "../../src/study/model.ts";
-import { count, nounOf, plainTitle, verseName } from "../../src/study/names.ts";
+import { AWAY, count, nounOf, plainTitle, verseName } from "../../src/study/names.ts";
 import { Loading } from "../../src/ui/loading.tsx";
 import { NoteLine } from "../../src/ui/note-line.tsx";
 import { NoteMeta } from "../../src/ui/note-meta.tsx";
@@ -14,16 +14,16 @@ import { Button, Icon, IconButton, Panel, PointStar, Rise, Rubric, Star, T } fro
 import { LightBar, Screen } from "../../src/ui/screen.tsx";
 import { color, script } from "../../src/ui/theme.ts";
 
-interface Card { bookId: number; row: Row; notes: Note[]; book: string }
+interface Card { bookId: number; row: Row; notes: Note[]; book: string; /** Of all books, for notes from another one */ names: Map<number, string> }
 /** The texts of a round with their notes, as they are when it begins. */
 async function deal(store: Store, bookId: number | null): Promise<Card[]> {
-  const texts = await store.round(bookId), books = new Map<number, { rows: Map<string, Row>; notes: Note[]; name: string }>();
+  const texts = await store.round(bookId), names = await store.bookNames(), books = new Map<number, { rows: Map<string, Row>; notes: Note[]; name: string }>();
   for (const id of new Set(texts.map((t) => t.bookId))) {
     const book = (await store.book(id, texts.filter((t) => t.bookId === id).map((t) => t.target)))!, rows = new Map<string, Row>();
     for (const row of rowsOf(book)) if (!rows.has(targetOf(row))) rows.set(targetOf(row), row);
     books.set(id, { rows, notes: await store.notesForBook(id), name: plainTitle(book.title, book.name) });
   }
-  return texts.map(({ target, bookId: id }) => { const b = books.get(id)!; return { bookId: id, row: b.rows.get(target)!, notes: b.notes.filter((n) => n.target === target), book: b.name }; });
+  return texts.map(({ target, bookId: id }) => { const b = books.get(id)!; return { bookId: id, row: b.rows.get(target)!, notes: b.notes.filter((n) => n.target === target), book: b.name, names }; });
 }
 
 /** One round: recall each text first, then compare with the notes. What was not known comes back at the end. */
@@ -67,7 +67,7 @@ export default function Revise() {
             : historyOf(card.notes, row.words, null).flatMap((g) => g.notes.map((n, i) => ({ n, quote: i ? "" : g.quote, whole: !i && !g.quote }))).map(({ n, quote, whole }, i) => (
               <Rise key={n.id} after={Math.min(i, 5) * 70} style={{ paddingHorizontal: 4, paddingTop: 20 }}>
                 {whole && <T as="smallStrong" tone={color.accent}>{`On the whole ${nounOf(row.unit)}`}</T>}
-                <NoteLine body={n.body} quote={quote} lang={lang}><NoteMeta note={n} /></NoteLine>
+                <NoteLine body={n.body} quote={quote} lang={lang}><NoteMeta note={n} book={n.bookId === card.bookId ? undefined : card.names.get(n.bookId) ?? AWAY} /></NoteLine>
               </Rise>
             ))}
           {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: -4 }} onPress={() => router.push(`/read/${card.bookId}?study=1&at=${encodeURIComponent(targetOf(row))}`)}>See it in the book</Button>}

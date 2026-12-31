@@ -38,7 +38,7 @@ export function useBackup(store: Store | undefined, sync: Sync | undefined, sham
     void sync.open().then(go);
     const changed = store.subscribe(() => {
       clearTimeout(soon);
-      soon = setTimeout(() => void sync.waiting().then((n) => { if (n) go(); else if (sync.state.session) void fetchMissing(store, sync, shamela); }), 3000); // signing in brings notes whose books are not here
+      soon = setTimeout(() => void sync.unsent().then((some) => { if (some) go(); else if (sync.state.session) void fetchMissing(store, sync, shamela); }), 3000); // signing in brings notes whose books are not here
     });
     const state = AppState.addEventListener("change", (s) => { if (s === "active") go(); });
     const often = setInterval(go, 30 * 60_000);

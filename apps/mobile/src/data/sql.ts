@@ -108,6 +108,40 @@ const MIGRATIONS = [`
     book_id INTEGER NOT NULL, nth INTEGER NOT NULL, page INTEGER NOT NULL, page_end INTEGER NOT NULL, data TEXT, PRIMARY KEY (book_id, nth)
   );
   ALTER TABLE book_texts ADD COLUMN part INTEGER NOT NULL DEFAULT 0;   -- the part it stands in; 0 in books of our own library
+`, `
+  -- which texts are the same in other words or in other books (src/study/links.ts). All made on this phone but the answers
+  DROP TABLE texts;                                            -- made again for the books already here
+  CREATE TABLE texts (
+    key TEXT NOT NULL, book_id INTEGER NOT NULL, name TEXT NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL,
+    search TEXT NOT NULL,                                      -- all of it and its translations, folded
+    words TEXT NOT NULL,                                       -- its Arabic as it is compared, a line for each version
+    verses TEXT NOT NULL,                                      -- those it quotes, such as 2:255-255 2:285-286; with = when it is that verse
+    met INTEGER NOT NULL DEFAULT 0,                            -- 1: compared with every text in the table met; 2: being compared
+    PRIMARY KEY (key, book_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX texts_book ON texts (book_id);
+  CREATE INDEX texts_new ON texts (key) WHERE met <> 1;
+  CREATE TABLE met (key TEXT PRIMARY KEY) WITHOUT ROWID;       -- texts with notes that were compared with all texts here
+  CREATE TABLE links (                                         -- each pair stands here twice, once from either side
+    a TEXT NOT NULL, b TEXT NOT NULL, verdict TEXT NOT NULL, share REAL NOT NULL, PRIMARY KEY (a, b)
+  ) WITHOUT ROWID;
+  CREATE TABLE answers (                                       -- what a person said of two texts, a before b; same = 0: they are not
+    a TEXT NOT NULL, b TEXT NOT NULL, same INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (a, b)
+  ) WITHOUT ROWID;
+`, `
+  DELETE FROM texts; DELETE FROM met; DELETE FROM links;       -- made again: verses are known by their words now
+`, `
+  -- answers are backed up like notes. same: 1 they are, 0 they are not, NULL taken back
+  ALTER TABLE answers RENAME TO answers_before;
+  CREATE TABLE answers (
+    a TEXT NOT NULL, b TEXT NOT NULL, same INTEGER, updated_at INTEGER NOT NULL,
+    rev INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (a, b)
+  ) WITHOUT ROWID;
+  INSERT INTO answers (a, b, same, updated_at) SELECT a, b, same, updated_at FROM answers_before;
+  DROP TABLE answers_before;
+  CREATE INDEX answers_b ON answers (b);
+  DELETE FROM texts;                                           -- made again: more texts are known to be hadith
+  DELETE FROM meta WHERE key = 'since';                        -- asks the server for all once more: an older app passed over answers
 `];
 
 export async function migrate(db: Database): Promise<void> {

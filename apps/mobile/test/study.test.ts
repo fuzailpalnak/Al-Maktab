@@ -153,7 +153,7 @@ test("one note under several teachers, from the first one to none left out", asy
 test("notes from before keep their teacher, two notebooks under one name are one teacher, and what was being typed is kept", async () => {
   const store = await freshStore();
   await store.saveBook(book(5, amal));
-  await store.db.exec(`DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 4;
+  await store.db.exec(`DROP TABLE answers; DROP TABLE links; DROP TABLE met; DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 4;
     INSERT INTO notebooks (id, book_id, professor, started_at, updated_at) VALUES ('old', 5, 'Ustadh Bilal', 1, 1), ('new', 5, 'Ustadh Bilal', 2, 2), ('m', 5, 'Ustadha Maryam', 3, 3);
     INSERT INTO notes (id, notebook_id, book_id, target, quote, heading, body, search, created_at, updated_at) VALUES ('1', 'old', 5, 't:1', '', '', 'one', 'one', 10, 10), ('2', 'new', 5, 't:1', '', '', 'two', 'two', 20, 20);
     INSERT INTO meta (key, value) VALUES ('draft:new', '{"target":"t:1","row":"s:5:one/0","from":null,"to":null,"editing":null,"body":"half a no"}')`);
@@ -194,7 +194,7 @@ test("a search is the same list, only shorter: by the note, its text, a teacher 
   await add([b], "t:1", "A close friend"); await add([b, m], "t:1", "The sects"); await add([y], "t:1", "One path"); await add([b], "t:9", "Light of the heart"); await add([m], "s:5:one", "On the title");
   const all = await store.notedTexts(), found = async (typed: string) => (await store.notedTexts(typed)).map((t) => t.target);
   assert.deepEqual(all.map((t) => [t.target, t.name]), [["s:5:one", "Title"], ["t:9", "Saying"], ["t:1", "Saying"]]);
-  assert.deepEqual(all[2]!.books, [{ bookId: 11, name: "Usool-e-Hidaayat", notes: 1, note: "One path" }, { bookId: 5, name: "Book 5", notes: 2, note: "The sects" }], "every book by name, the one noted in last first");
+  assert.deepEqual(all[2]!.books.map(({ at: _, ...b }) => b), [{ bookId: 11, name: "Usool-e-Hidaayat", notes: 1, note: "One path" }, { bookId: 5, name: "Book 5", notes: 2, note: "The sects" }], "every book by name, the one noted in last first");
   assert.equal(all[1]!.text, "الصَّلَاةُ نُورٌ", "shown by its text, not by the words that introduce it");
   const [friend] = await store.notedTexts("FRIEND");
   assert.deepEqual([friend!.target, friend!.at, friend!.books.map((x) => x.note)], ["t:1", all[2]!.at, ["One path", "A close friend"]], "the same row, with the note that was meant");
@@ -307,7 +307,7 @@ test("a phone that had books before the notes were listed by text gets them list
   const store = await freshStore();
   await store.saveBook(book(5, amal));
   await store.addNote({ notebooks: [await store.start(5, "X")], target: "t:1", from: null, to: null, quote: "", heading: "h", body: "kept" });
-  await store.db.exec("DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; DROP TABLE texts; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 3");
+  await store.db.exec("DROP TABLE answers; DROP TABLE links; DROP TABLE met; DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; DROP TABLE texts; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 3");
   await migrate(store.db); await store.indexOld();
   assert.deepEqual((await store.notedTexts()).map((t) => [t.name, t.text, t.books[0]!.notes]), [["Saying", wordsOf(amal).join(" "), 1]]);
   assert.equal((await store.notedTexts("ملة")).length, 1);

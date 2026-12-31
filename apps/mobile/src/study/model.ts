@@ -1,6 +1,7 @@
 /** What a note hangs on, and which notes belong where. No screens and no database here, so the tests run it directly. */
 import type { StudyBook, StudySection, StudyUnit } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
+import { nearly } from "./links.ts";
 import { sectionTitle, titleOf } from "./names.ts";
 
 /** Someone a book is studied under. */
@@ -44,13 +45,17 @@ export function locate(note: Pick<Note, "from" | "to" | "quote">, words: string[
   const need = wanted.split(" ");
   // words of this text as folded pieces, each knowing the word it comes from ("[" folds to nothing)
   const have = words.flatMap((w, at) => fold(w).split(" ").filter(Boolean).map((text) => ({ text, at })));
-  let best: Range | null = null;
-  for (let i = 0; i + need.length <= have.length; i++) {
-    if (!need.every((w, j) => have[i + j]!.text === w)) continue;
-    const found = { from: have[i]!.at, to: have[i + need.length - 1]!.at };
-    if (!best || Math.abs(found.from - note.from) < Math.abs(best.from - note.from)) best = found;
+  // as they are, or else as another book spells them
+  for (const same of [(a: string, b: string) => a === b, nearly]) {
+    let best: Range | null = null;
+    for (let i = 0; i + need.length <= have.length; i++) {
+      if (!need.every((w, j) => same(have[i + j]!.text, w))) continue;
+      const found = { from: have[i]!.at, to: have[i + need.length - 1]!.at };
+      if (!best || Math.abs(found.from - note.from) < Math.abs(best.from - note.from)) best = found;
+    }
+    if (best) return best;
   }
-  return best;
+  return null;
 }
 
 /** What a text is, to find it again among the noted ones. A hadith that recites a verse is both. */
@@ -64,7 +69,7 @@ export function kindsOf(unit: Pick<StudyUnit, "verse" | "lines">): Kind[] {
   const said = unit.lines.filter((l) => l.quiet).map((l) => fold(l.text)), own = unit.lines.filter((l) => !l.quiet).map((l) => l.text).join(" ").trim();
   if (said.some((l) => /قال (الله )?تعالي/.test(l)) || /^[﴿{][^﴾}]*[﴾}][\s.]*$/.test(own)) return ["quran"];
   const all = unit.lines.map((l) => l.text).join(" ");
-  return [fold(all).includes(fold("ﷺ")) ? "hadith" : "saying", ...(/[﴿﴾{}]/.test(all) ? ["quran"] as const : [])];
+  return [/صلي الله (?:تعالي )?عليه/.test(fold(all)) ? "hadith" : "saying", ...(/[﴿﴾{}]/.test(all) ? ["quran"] as const : [])];
 }
 
 export interface Marks { /** There is a note on the whole text */ whole: boolean; words: boolean[] }

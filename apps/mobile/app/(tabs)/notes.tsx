@@ -1,12 +1,13 @@
 import { useRouter } from "expo-router";
 import { memo, useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, Text, View } from "react-native";
 import type { NotedText } from "../../src/data/store.ts";
 import { useStored } from "../../src/data/use.tsx";
 import { AWAY, count, when } from "../../src/study/names.ts";
 import { Loading } from "../../src/ui/loading.tsx";
-import { Button, Icon, IconButton, inputStyle, Rise, rowStyle, Slip, Star, T } from "../../src/ui/parts.tsx";
+import { Button, Icon, Rise, rowStyle, Slip, Star, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
+import { SearchField } from "../../src/ui/search-field.tsx";
 import { useTakeNotes } from "../../src/ui/take-notes.tsx";
 import { color, script } from "../../src/ui/theme.ts";
 
@@ -20,11 +21,7 @@ export default function Notes() {
   return (
     <Screen wash="pattern">
       <T as="hero" accessibilityRole="header" style={{ paddingHorizontal: 24, paddingTop: 16 }}>Notes</T>
-      <View style={{ marginHorizontal: 20, marginTop: 16, marginBottom: 8, justifyContent: "center" }}>
-        <TextInput style={[inputStyle, { paddingLeft: 48, paddingRight: 52, backgroundColor: color.card, boxShadow: "0 8px 24px rgba(90,40,24,0.1)" }]} value={typed} onChangeText={setTyped} placeholder="Search my notes" placeholderTextColor={color.soft} accessibilityLabel="Search my notes" autoCorrect={false} returnKeyType="search" />
-        <View style={{ position: "absolute", left: 18, pointerEvents: "none" }}>{found.query !== typed.trim() ? <ActivityIndicator size="small" color={color.accent} /> : <Icon name="search" />}</View>
-        {!!typed && <IconButton icon="close" label="Clear" fill="transparent" tone={color.soft} style={{ position: "absolute", right: 6 }} onPress={() => setTyped("")} />}
-      </View>
+      <View style={{ paddingTop: 16 }}><SearchField typed={typed} busy={found.query !== typed.trim()} onType={setTyped} /></View>
       <FlatList data={found.texts} keyExtractor={(t) => t.target} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 72 }}
         ListEmptyComponent={<View accessibilityLiveRegion="polite" style={{ alignItems: "center", paddingTop: 56 }}>
           <T as="title" style={{ textAlign: "center" }}>No notes found</T>
@@ -39,8 +36,10 @@ const TextRow = memo(function TextRow({ text: t }: { text: NotedText }) {
   const router = useRouter();
   return (
     <Pressable accessibilityRole="button" onPress={() => router.push(`/text/${encodeURIComponent(t.target)}`)} style={({ pressed }) => ({ ...rowStyle, flexDirection: "column", alignItems: "stretch", gap: 0, paddingVertical: 14, opacity: pressed ? 0.6 : 1 })}>
-      <View style={{ flexDirection: "row", gap: 12 }}>
-        <T as="smallStrong" tone={color.accent} style={{ flex: 1 }}>{t.name}</T><T as="small" tone={color.soft}>{when(t.at)}</T>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <T as="smallStrong" tone={color.accent} style={{ flexShrink: 1 }}>{t.name}</T>
+        {t.asks && <View style={{ paddingHorizontal: 10, paddingVertical: 1, borderRadius: 12, backgroundColor: color.accentTint }}><T as="smallStrong" tone={color.accent}>Same as another?</T></View>}
+        <T as="small" tone={color.soft} style={{ flex: 1, textAlign: "right" }}>{when(t.at)}</T>
       </View>
       <Text numberOfLines={2} style={[script(t.lang, t.lang === "ar" ? 21 : t.lang === "ur" ? 16 : 15), { color: color.ink }]}>{t.text}</Text>
       {t.books.map((b) => (

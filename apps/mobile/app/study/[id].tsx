@@ -23,9 +23,9 @@ export default function StudyList() {
   const texts = useMemo(() => {
     if (!book || !found) return null;
     const on = byTarget(only ? found.notes.filter((n) => n.teachers.includes(only)) : found.notes), rows = shownRows(book, new Set(on.keys()));
-    return stopsOf(rows, on).map((i, nth, all) => ({ row: rows[i]!, notes: on.get(targetOf(rows[i]!))!.length, teachers: names.filter((t) => on.get(targetOf(rows[i]!))!.some((n) => n.teachers.includes(t))), first: !nth || rows[all[nth - 1]!]!.section !== rows[i]!.section }));
+    return stopsOf(rows, on).map((i, nth, all) => ({ row: rows[i]!, notes: on.get(targetOf(rows[i]!))!, teachers: names.filter((t) => on.get(targetOf(rows[i]!))!.some((n) => n.teachers.includes(t))), first: !nth || rows[all[nth - 1]!]!.section !== rows[i]!.section }));
   }, [book, found, names, only]);
-  const at = texts?.findIndex((t) => targetOf(t.row) === found!.at) ?? -1, notes = texts?.reduce((n, t) => n + t.notes, 0) ?? 0;
+  const at = texts?.findIndex((t) => targetOf(t.row) === found!.at) ?? -1, notes = new Set(texts?.flatMap((t) => t.notes.map((n) => n.id))).size; // one from another book can stand on two texts here
   const open = (row: Row) => router.push(`/read/${id}?study=1&at=${encodeURIComponent(targetOf(row))}${only ? `&only=${encodeURIComponent(only)}` : ""}`);
   return (
     <Screen wash="plain">
@@ -37,7 +37,7 @@ export default function StudyList() {
         </ScrollView>}
         <FlatList data={texts} keyExtractor={(t) => t.row.key} contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 140 }}
           ListEmptyComponent={<T tone={color.soft} style={{ paddingTop: 16 }}>There are no notes in this book yet. Take some first, and they will be here to study.</T>}
-          renderItem={({ item: t, index }) => <TextRow {...t} several={names.length > 1} here={index === at} onPress={() => open(t.row)} />} />
+          renderItem={({ item: t, index }) => <TextRow {...t} notes={t.notes.length} several={names.length > 1} here={index === at} onPress={() => open(t.row)} />} />
         <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 44, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 20), pointerEvents: "box-none" }}>
           <Fade />
           {texts.length ? <Button look="main" big onPress={() => open(texts[Math.max(0, at)]!.row)}>{at < 0 ? "Start from the first" : `Continue, ${at + 1} of ${texts.length}`}</Button>

@@ -1,9 +1,9 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import type { ReactNode } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Linking, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HELP } from "../../src/study/help.ts";
-import { Fold, Header, Icon, Star, Surface, T, type IconName } from "../../src/ui/parts.tsx";
+import { Button, Fold, Header, Icon, Star, Surface, T, type IconName } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
 import { color, covers, script } from "../../src/ui/theme.ts";
 
@@ -20,6 +20,7 @@ export default function HelpTopic() {
         {found.items.map((q) => (
           <View key={q.on} style={{ gap: 4, paddingVertical: 18, borderBottomWidth: 1, borderBottomColor: color.line }}>
             <T as="strong" accessibilityRole="header">{q.on}</T><T tone={color.soft}>{q.text}</T>
+            {!!q.link && <Button look="bare" tone={color.accent} style={{ alignSelf: "flex-start", paddingHorizontal: 0 }} onPress={() => void Linking.openURL(q.link!)}>Open tanzil.net</Button>}
           </View>
         ))}
       </ScrollView>

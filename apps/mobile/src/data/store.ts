@@ -1,5 +1,6 @@
 import type { Book, StudyBook, StudySection, Title } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
+import { Finder, versesIn, wordings, type Link, type Wording } from "../study/links.ts";
 import { isSection, kindsOf, ownText, rowsOf, targetOf, type Note, type Row, type Teacher } from "../study/model.ts";
 import { plainTitle, sameName, textName } from "../study/names.ts";
 import { isShamela, SHAMELA, type Chapter, type Part } from "../study/shamela.ts";
@@ -16,9 +17,11 @@ export interface Resume { book: ShelfBook; far: number }
 /** A lesson still goes on when the book was left for less than this, on the same day. */
 const PAUSE = 3 * 3_600_000;
 /** The notes on one text that were written in one book, as they are listed. */
-export interface InBook { bookId: number; /** Null while the book is not on this phone */ name: string | null; notes: number; /** The newest of them, or the newest that has the words searched for */ note: string }
+export interface InBook { bookId: number; /** Null while the book is not on this phone */ name: string | null; notes: number; /** The newest of them, or the newest that has the words searched for */ note: string; /** When the newest was written */ at: number }
 /** A text or a title with notes, as it is listed: without its book open. */
-export interface NotedText { target: string; name: string; lang: string; text: string; /** The one noted in last first */ books: InBook[]; /** Of the newest note */ at: number }
+export interface NotedText { target: string; name: string; lang: string; text: string; /** The one noted in last first */ books: InBook[]; /** Of the newest note */ at: number; /** Another noted text may be the same, and only a person can tell */ asks: boolean }
+/** A text that stands together with another; `own` when a person put them together. */
+export interface Same extends Link { own: boolean }
 /** What is kept of a book of Shamela besides its parts. */
 export interface ShamelaBook extends StudyBook { chapters: Chapter[] }
 export interface PartHere extends Part { here: boolean; /** Letters it takes up */ size: number }
@@ -39,6 +42,15 @@ const toNote = (r: NoteRow, names: Map<string, string>): Note => ({
 });
 const NOTE = `SELECT n.id, n.notebook_id, n.book_id, n.target, n.word_from, n.word_to, n.quote, n.heading, n.body, n.created_at, n.also
                 FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0`;
+const HAS_NOTES = "IN (SELECT n.target FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 WHERE n.deleted = 0)";
+/** What was found of two texts stands only until a person has said something. */
+const UNANSWERED = "NOT EXISTS (SELECT 1 FROM answers w WHERE w.a = min(l.a, l.b) AND w.b = max(l.a, l.b) AND w.same IS NOT NULL)";
+/** All pairs of texts that are the same, each from both sides. */
+const SAME = `(SELECT l.a, l.b FROM links l WHERE l.verdict = 'same' AND ${UNANSWERED}
+  UNION ALL SELECT a, b FROM answers WHERE same = 1 UNION ALL SELECT b, a FROM answers WHERE same = 1)`;
+/** Notes on texts that a book has in other words. A text the book itself prints is not among them: its notes stand there already. */
+const LINKED = `FROM ${SAME} s CROSS JOIN notes n ON n.target = s.a AND n.deleted = 0 JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0
+  JOIN book_texts t ON t.key = s.b AND t.book_id <> n.book_id AND NOT EXISTS (SELECT 1 FROM book_texts x WHERE x.key = n.target AND x.book_id = t.book_id)`;
 export const searchText = (n: { body: string; quote: string; heading: string }) => fold(`${n.heading} ${n.quote} ${n.body}`);
 
 /** All that the app keeps on the phone. Every screen reads from here, never from the network. */
@@ -70,11 +82,17 @@ export class Store {
              (SELECT count(*) FROM book_texts t JOIN notes n ON n.target = t.key AND n.deleted = 0 AND n.book_id <> k.id
                 JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 WHERE t.book_id = k.id) AS linked
         FROM books k ORDER BY k.added_at DESC, k.id`);
+    const linked = new Map((await this.db.all<{ id: number; n: number }>(`SELECT t.book_id AS id, count(DISTINCT n.id) AS n ${LINKED} GROUP BY t.book_id`)).map((r) => [r.id, r.n]));
     const names = await this.#names();
     const with_ = await this.db.all<{ id: string; bookId: number }>(`SELECT id, book_id AS bookId FROM notebooks b WHERE deleted = 0
       AND (EXISTS (SELECT 1 FROM notes n WHERE n.notebook_id = b.id AND n.deleted = 0)
         OR id IN (SELECT j.value FROM notes n, json_each(n.also) j WHERE n.also <> '[]' AND n.deleted = 0)) ORDER BY started_at, id`);
-    return rows.map((r) => ({ ...r, title: JSON.parse(r.title) as Title, teachers: [...new Set(with_.filter((b) => b.bookId === r.id).map((b) => names.get(b.id)!))] }));
+    return rows.map((r) => ({ ...r, linked: r.linked + (linked.get(r.id) ?? 0), title: JSON.parse(r.title) as Title, teachers: [...new Set(with_.filter((b) => b.bookId === r.id).map((b) => names.get(b.id)!))] }));
+  }
+
+  /** What each book here is called. */
+  async bookNames(): Promise<Map<number, string>> {
+    return new Map((await this.db.all<{ id: number; title: string; name: string }>("SELECT id, title, name FROM books")).map((b) => [b.id, plainTitle(JSON.parse(b.title) as Title, b.name)]));
   }
 
   async saveBook(book: StudyBook): Promise<void> {
@@ -137,19 +155,23 @@ export class Store {
   }
   /** `fresh`: nothing of the book is listed any more but this. */
   async #index(sql: Sql, book: StudyBook, fresh = true): Promise<void> {
-    const texts = new Map<string, { name: string; lang: string; text: string; search: string }>();
+    const texts = new Map<string, { name: string; lang: string; text: string; search: string; words: string; verses: string }>();
     for (const { section, unit, title, words, lang } of rowsOf(book)) {
       const key = unit?.key ?? section.key, first = texts.get(key);
       const search = fold(unit ? [...unit.lines, ...unit.translations].map((l) => l.text).join(" ") : `${title.script?.text ?? ""} ${title.roman}`);
       // a text can stand twice in a book: listed as it stands first, like on its own page, and found by either
       if (first) first.search += ` ${search}`;
-      else texts.set(key, { name: unit ? textName(unit, kindsOf(unit)) : "Title", lang, text: unit ? ownText(unit).split(" ").slice(0, 40).join(" ") : words.join(" "), search });
+      else texts.set(key, { name: unit ? textName(unit, kindsOf(unit)) : "Title", lang, text: unit ? ownText(unit).split(" ").slice(0, 40).join(" ") : words.join(" "), search,
+        words: unit ? wordings(unit).map((w) => w.join(" ")).join("\n") : "", verses: unit ? versesIn(unit).map((v) => `${v.surah}:${v.from}-${v.to}${v.own ? "=" : ""}`).join(" ") : "" });
     }
-    if (fresh) await sql.run("DELETE FROM texts WHERE book_id = ?", book.id);
-    const all = [...texts].map(([key, t]): Value[] => [key, book.id, t.name, t.lang, t.text, t.search]);
+    if (fresh) {
+      await sql.run("DELETE FROM met WHERE key IN (SELECT key FROM texts WHERE book_id = ?)", book.id); // its wording may be another now
+      await sql.run("DELETE FROM texts WHERE book_id = ?", book.id);
+    }
+    const all = [...texts].map(([key, t]): Value[] => [key, book.id, t.name, t.lang, t.text, t.search, t.words, t.verses]);
     for (let i = 0; i < all.length; i += 100) {
       const some = all.slice(i, i + 100);
-      await sql.run(`INSERT OR IGNORE INTO texts (key, book_id, name, lang, text, search) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
+      await sql.run(`INSERT OR IGNORE INTO texts (key, book_id, name, lang, text, search, words, verses) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
     }
   }
   /** Books that were on the phone before their texts and titles could be searched and listed. */
@@ -158,6 +180,10 @@ export class Store {
     for (const { id } of await this.db.all<{ id: number }>("SELECT id FROM books WHERE id < ? AND id NOT IN (SELECT book_id FROM texts)", SHAMELA)) {
       const book = await this.book(id);
       if (book) { await this.db.transaction((sql) => this.#index(sql, book)); some = true; }
+    }
+    for (const { id } of await this.db.all<{ id: number }>("SELECT DISTINCT book_id AS id FROM parts WHERE data IS NOT NULL AND book_id NOT IN (SELECT book_id FROM texts)")) {
+      const book = (await this.shamela(id))!, parts = await this.parts(id);
+      for (const [nth, p] of parts.entries()) if (p.here) { const sections = (await this.partOf(id, nth))!; await this.db.transaction((sql) => this.#index(sql, { ...book, sections }, false)); some = true; }
     }
     if (some) this.changed();
   }
@@ -251,9 +277,19 @@ export class Store {
 
   // --- notes ---
 
-  /** Everything to study in a book: its own notes, and those written in other books on texts it prints too. */
+  /** Everything to study in a book: its own notes, and those written in other books on the same texts. */
   async notesForBook(bookId: number): Promise<Note[]> {
-    return this.#notes(`AND (n.target IN (SELECT key FROM book_texts WHERE book_id = ?) OR n.book_id = ?) ORDER BY n.created_at`, bookId, bookId);
+    return [...await this.notesIn(bookId), ...await this.notesElsewhere(bookId)].sort((a, b) => a.createdAt - b.createdAt);
+  }
+  /**
+   * Notes written in other books on texts this one has too, as they are or in other words. `target` is the text in this book, so
+   * a note can be here more than once.
+   */
+  async notesElsewhere(bookId: number): Promise<Note[]> {
+    const names = await this.#names();
+    const linked = await this.db.all<NoteRow & { here: string }>(`SELECT DISTINCT n.id, n.notebook_id, n.book_id, n.target, n.word_from, n.word_to, n.quote, n.heading, n.body, n.created_at, n.also, t.key AS here
+      ${LINKED} WHERE t.book_id = ?`, bookId);
+    return [...await this.#notes("AND n.book_id <> ? AND n.target IN (SELECT key FROM book_texts WHERE book_id = ?)", bookId, bookId), ...linked.map((r) => ({ ...toNote(r, names), target: r.here }))].sort((a, b) => a.createdAt - b.createdAt);
   }
   /** What was written in this book, under every teacher: shown while taking notes. */
   async notesIn(bookId: number): Promise<Note[]> { return this.#notes("AND n.book_id = ? ORDER BY n.created_at", bookId); }
@@ -264,11 +300,11 @@ export class Store {
   // --- all notes on one text ---
 
   /**
-   * Every text and title with notes, the one noted last on top, and under it each book it was noted in. With words `typed`
-   * it is the same list, only shorter: a text stays when a note on it has all of them, in the note, its text, the name of
-   * its teacher or that of its book.
+   * Every text and title with notes, the one noted last on top, and under it each book it was noted in. Texts that are the same
+   * are one, unless they are wanted `apart`. With words `typed` it is the same list, only shorter: a text stays when a note on it
+   * has all of them, in the note, its text, the name of its teacher or that of its book.
    */
-  async notedTexts(typed = ""): Promise<NotedText[]> {
+  async notedTexts(typed = "", apart = false): Promise<NotedText[]> {
     const from = "FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 WHERE n.deleted = 0";
     // of each group SQLite takes the other columns from the row that has the max()
     const groups = await this.db.all<{ target: string; bookId: number; notes: number; at: number; note: string; heading: string }>(
@@ -279,13 +315,31 @@ export class Store {
       "SELECT key, name, lang, text, min(book_id) FROM texts WHERE key IN (SELECT target FROM notes WHERE deleted = 0) GROUP BY key")).map((t) => [t.key, t]));
     const list = new Map<string, NotedText>();
     for (const { target, bookId, notes, at, note, heading } of groups) {
-      if (found && !found.has(target)) continue;
-      const book = books.get(bookId), one: InBook = { bookId, name: book ? plainTitle(book.title, book.name) : null, notes, note: found?.get(target)!.get(bookId) ?? note }, there = list.get(target);
+      const book = books.get(bookId), one: InBook = { bookId, name: book ? plainTitle(book.title, book.name) : null, notes, note: found?.get(target)?.get(bookId) ?? note, at }, there = list.get(target);
       if (there) { there.books.push(one); continue; }
       const title = isSection(target), { name, lang, text } = texts.get(target) ?? { name: title ? "Title" : "Text", lang: !/\p{Script=Arabic}/u.test(heading) ? "en" : title ? "ur" : "ar", text: heading };
-      list.set(target, { target, name, lang, text, books: [one], at });
+      list.set(target, { target, name, lang, text, books: [one], at, asks: false });
     }
-    return [...list.values()];
+    if (apart) return [...list.values()].filter((t) => !found || found.has(t.target));
+    const same = new Map<string, string[]>(), ask = new Map<string, string[]>();
+    for (const { a, b, open } of await this.db.all<{ a: string; b: string; open: number }>(`SELECT a, b, 0 AS open FROM ${SAME}
+      UNION ALL SELECT l.a, l.b, 1 FROM links l WHERE l.verdict = 'ask' AND ${UNANSWERED}`)) { if (!list.has(a) || !list.has(b)) continue; const map = open ? ask : same; map.set(a, [...map.get(a) ?? [], b]); }
+    // the newest takes in those that are the same as itself, as its own page does, and they have no row of their own. What is only the same as
+    // one of those has: a verse in two hadith does not make them one, and stands under both
+    const taken = new Set<string>(), rows: NotedText[] = [];
+    for (const text of list.values()) {
+      if (taken.has(text.target)) continue;
+      const own = same.get(text.target) ?? [], all = [text, ...own.map((t) => list.get(t)!)];
+      for (const t of all) taken.add(t.target);
+      if (found && !all.some((t) => found.has(t.target))) continue;
+      const inBooks = new Map<number, InBook>();
+      for (const { books } of all.sort((a, b) => Number(!!found?.has(b.target)) - Number(!!found?.has(a.target)) || b.at - a.at)) for (const b of books) {
+        const there = inBooks.get(b.bookId);
+        inBooks.set(b.bookId, !there ? b : { ...there, notes: there.notes + b.notes, at: Math.max(there.at, b.at), note: there.note });
+      }
+      rows.push({ ...text, books: [...inBooks.values()].sort((a, b) => b.at - a.at), asks: (ask.get(text.target) ?? []).some((t) => !own.includes(t)) });
+    }
+    return rows;
   }
   /** By text and book, the note that has all these words. One that says them itself goes before one whose text does. Null without words. */
   async #having(words: string[], books: { id: number; title: Title; name: string }[], from: string): Promise<Map<string, Map<number, string>> | null> {
@@ -350,6 +404,78 @@ export class Store {
       await sql.run("DELETE FROM meta WHERE key IN (?, ?)", `draft:b${bookId}`, `study:${bookId}`);
     });
     this.changed();
+  }
+
+  // --- texts that are the same ---
+
+  #linking: Promise<void> | null = null;
+  /**
+   * Finds which texts here are the same as those with notes. Only what is new is compared: a text noted for the first time with
+   * all texts, and texts that came to the phone since with all noted ones. In small steps, so that the app does not stop meanwhile.
+   */
+  link(): Promise<void> { return this.#linking ??= this.#link().finally(() => { this.#linking = null; }); }
+  async #link(): Promise<void> {
+    type Kept = { key: string; book_id: number; words: string; verses: string };
+    const wording = (t: Kept): Wording => ({
+      key: t.key, versions: t.words ? t.words.split("\n").map((v) => v.split(" ")) : [], verses: t.verses ? t.verses.split(" ").map((v) => { const [surah, from, to] = v.split(/[:=-]/).map(Number); return { surah: surah!, from: from!, to: to!, own: v.endsWith("=") }; }) : [],
+    });
+    const compared = "(words <> '' OR verses <> '')";
+    const fresh = await this.db.all<Kept>(`SELECT key, book_id, words, verses FROM texts WHERE ${compared} AND key NOT IN (SELECT key FROM met) AND key ${HAS_NOTES}`);
+    const waiting = !!(await this.db.get("SELECT 1 FROM texts WHERE met <> 1 LIMIT 1"));
+    if (!fresh.length && !waiting) return;
+    await this.db.run("UPDATE texts SET met = 2 WHERE met = 0"); // what comes from now on stays 0, and waits for the next time
+    const old = waiting ? await this.db.all<Kept>("SELECT key, book_id, words, verses FROM texts WHERE key IN (SELECT key FROM met)") : [];
+    let any = false, since = Date.now();
+    for (const [noted, only] of [[fresh, ""], [old, "AND met = 2"]] as const) {
+      if (!noted.length) continue;
+      const finder = new Finder(noted.map(wording));
+      for (let last: Kept | undefined; ;) {
+        const some: Kept[] = await this.db.all<Kept>(`SELECT key, book_id, words, verses FROM texts WHERE (key, book_id) > (?, ?) ${only} ORDER BY key, book_id LIMIT 200`, last?.key ?? "", last?.book_id ?? 0);
+        if (!some.length) break;
+        const found: (Link & { from: string })[] = [];
+        for (const t of some) {
+          for (const l of finder.find(wording(t))) found.push({ ...l, from: t.key });
+          if (Date.now() - since > 10) { await new Promise((next) => setTimeout(next, 0)); since = Date.now(); } // a finger on the screen comes first
+        }
+        any ||= found.length > 0;
+        if (found.length) await this.db.transaction(async (sql) => {
+          for (const { key, from, verdict, share } of found) for (const [a, b] of [[key, from], [from, key]] as const) {
+            // two books can print a text in two ways: the better one counts
+            await sql.run(`INSERT INTO links (a, b, verdict, share) VALUES (?, ?, ?, ?) ON CONFLICT (a, b) DO UPDATE SET verdict = excluded.verdict, share = excluded.share
+              WHERE excluded.verdict = 'same' AND verdict = 'ask' OR excluded.verdict = verdict AND excluded.share > share`, a, b, verdict, share);
+          }
+        });
+        last = some.at(-1);
+      }
+    }
+    await this.db.transaction(async (sql) => {
+      for (const { key } of fresh) await sql.run("INSERT OR IGNORE INTO met (key) VALUES (?)", key);
+      await sql.run("UPDATE texts SET met = 1 WHERE met = 2");
+    });
+    if (any) this.changed();
+  }
+  /** Texts that are the same as this one, the surest first: found by the words or the verse, or put together by a person. What a person said not to be the same is left out. */
+  async linksOf(target: string): Promise<Same[]> {
+    return (await this.db.all<Link & { own: number }>(`
+      SELECT l.b AS key, l.verdict, l.share, 0 AS own FROM links l WHERE l.a = ? AND ${UNANSWERED}
+      UNION ALL SELECT CASE WHEN a = ? THEN b ELSE a END, 'same', 1, 1 FROM answers WHERE same = 1 AND ? IN (a, b)
+       ORDER BY verdict DESC, share DESC, key`, target, target, target)).map((l) => ({ ...l, own: !!l.own }));
+  }
+  /** Those of them that have notes. Only of these it is asked whether they are the same. */
+  async linkedNotes(target: string): Promise<Same[]> {
+    const links = await this.linksOf(target);
+    const noted = new Set((await this.db.all<{ key: string }>(`SELECT value AS key FROM json_each(?) WHERE value ${HAS_NOTES}`, JSON.stringify(links.map((l) => l.key)))).map((r) => r.key));
+    return links.filter((l) => noted.has(l.key));
+  }
+  /** What a person says of two texts: the same, not the same, or null to take it back. Gives what was said before, for "Undo". */
+  async answer(one: string, other: string, same: boolean | null): Promise<boolean | null> {
+    const [a, b] = one < other ? [one, other] : [other, one];
+    if (one === other) return null;
+    const before = (await this.db.get<{ same: number | null }>("SELECT same FROM answers WHERE a = ? AND b = ?", a, b))?.same ?? null;
+    await this.db.run(`INSERT INTO answers (a, b, same, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (a, b) DO UPDATE SET same = excluded.same, updated_at = excluded.updated_at, dirty = 1`, a, b, same === null ? null : same ? 1 : 0, this.#now());
+    this.changed();
+    return before === null ? null : !!before;
   }
 
   // --- revising ---

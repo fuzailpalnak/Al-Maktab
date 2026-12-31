@@ -386,3 +386,47 @@ test("very long notes travel in messages a host accepts, and none is missed", as
   assert.deepEqual(await bodies(b), [...long].sort());
   assert.ok(largest < 4_500_000, `the largest message had ${largest} bytes`);
 });
+
+test("answers about two texts reach the other phone, the later one stands, and one can be taken back", async () => {
+  const who = person(), a = await phone(), b = await phone(), of = async (p: Awaited<ReturnType<typeof phone>>) => (await p.store.db.all<object>("SELECT a, b, same, dirty FROM answers ORDER BY a, b")).map((r) => ({ ...r }));
+  await a.store.answer("t:2", "p:9:1:x", true);
+  await a.sync.signIn(await proofOf(who)); await b.sync.signIn(await proofOf(who));
+  assert.deepEqual([await a.sync.unsent(), (await b.store.linksOf("t:2")).map((l) => [l.key, l.own])], [false, [["p:9:1:x", true]]]);
+  await a.store.answer("t:2", "p:9:1:x", false); await new Promise((r) => setTimeout(r, 5)); await b.store.answer("t:2", "p:9:1:x", null);
+  await b.sync.run(); await a.sync.run(); await b.sync.run();
+  assert.deepEqual([await of(a), await of(b)], Array(2).fill([{ a: "p:9:1:x", b: "t:2", same: null, dirty: 0 }]), "b was later, though a sent last");
+  for (let i = 0; i < 450; i++) await a.store.answer(`t:${i}`, "x:1", i % 2 === 0);
+  await a.sync.run(); await b.sync.run();
+  assert.deepEqual([(await of(a)).length, await a.sync.unsent()], [451, false]);
+  assert.deepEqual(await of(b), await of(a), "more than one batch");
+  await a.sync.signOut();
+  assert.equal((await of(a)).length, 0);
+});
+
+test("answers wait for a server that does not know them, and an app that does not know them hides none from itself later", async () => {
+  const who = person();
+  let old = true;
+  const before: Post = async <T>(path: string, body: unknown, token?: string) => {
+    if (!old || path !== "/v1/sync") return post<T>(path, body, token);
+    const { answers: _, ...rest } = body as { answers: unknown };
+    return post<T>(path, rest, token);
+  };
+  const a = await phone(before), b = await phone();
+  await a.store.answer("t:1", "t:2", true);
+  await a.sync.signIn(await proofOf(who));
+  assert.deepEqual([a.sync.state.error, await a.sync.unsent()], ["", true]);
+  await b.sync.signIn(await proofOf(who)); await b.store.answer("t:3", "t:4", false); await b.sync.run(); await a.sync.run();
+  old = false;
+  await a.store.db.exec("DELETE FROM meta WHERE key = 'since'"); // as the update of the app does
+  await a.sync.run(); await b.sync.run();
+  for (const p of [a, b]) assert.equal((await p.store.db.all("SELECT 1 FROM answers WHERE dirty = 0")).length, 2);
+});
+
+test("nobody sees another person's answers, and they go with the account", async () => {
+  const a = await phone(), b = await phone();
+  await a.store.answer("t:1", "t:2", true);
+  await a.sync.signIn(await proofOf(person())); await b.sync.signIn(await proofOf(person()));
+  assert.deepEqual(await b.store.linksOf("t:1"), []);
+  await a.sync.deleteAccount();
+  assert.equal(await a.sync.unsent(), true, "as if never sent");
+});

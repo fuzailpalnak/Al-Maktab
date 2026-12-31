@@ -7,11 +7,10 @@ import Animated, { FadeInDown, useAnimatedStyle, useDerivedValue, useSharedValue
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Last } from "../data/store.ts";
 import { useStore, useStored } from "../data/use.tsx";
-import { breaksOf, byTarget, historyOf, marksOf, stopsOf, targetOf, type Note, type Row } from "../study/model.ts";
-import { count, nounOf, plainTitle } from "../study/names.ts";
-import { NoteLine } from "../ui/note-line.tsx";
-import { NoteMeta } from "../ui/note-meta.tsx";
+import { breaksOf, byTarget, marksOf, stopsOf, targetOf, type Note, type Row } from "../study/model.ts";
+import { AWAY, count, plainTitle } from "../study/names.ts";
 import { Button, Fade, IconButton, T } from "../ui/parts.tsx";
+import { booksOf, FromBook, ReadNotes } from "../ui/read-notes.tsx";
 import { ReaderTop, type Open } from "../ui/reader-top.tsx";
 import { Screen } from "../ui/screen.tsx";
 import { useColor, type Page } from "../ui/theme.ts";
@@ -25,7 +24,7 @@ interface Props { book: StudyBook; rows: Row[]; /** On its texts, from every boo
 /** The book with its notes, only to be read: one text after the other, its notes right under it. */
 export function Study({ book, rows, notes: all, only, start, page, onPage }: Props) {
   const color = useColor(), store = useStore(), router = useRouter(), insets = useSafeAreaInsets();
-  const names = useStored(async (s) => new Map((await s.shelf()).map((b) => [b.id, plainTitle(b.title, b.name)])), []);
+  const names = useStored((s) => s.bookNames(), []);
   const notes = useMemo(() => (only ? all.filter((n) => n.teachers.includes(only)) : all), [all, only]), several = useMemo(() => new Set(all.flatMap((n) => n.teachers)).size > 1, [all]);
   const on = useMemo(() => byTarget(notes), [notes]), stops = useMemo(() => stopsOf(rows, on), [rows, on]);
   // opened at a text without notes, or at none: the first that has some
@@ -75,7 +74,7 @@ function Far({ far }: { far: number }) {
 
 interface StudyRowProps { row: Row; index: number; above: Row | undefined; notes: Note[]; now: boolean; bookId: number; names: Map<number, string> | undefined; page: Page; onOpen: (index: number) => void; onReveal: (y: number, height: number) => void }
 function StudyRow({ row, index, above, notes, now, bookId, names, page, onOpen, onReveal }: StudyRowProps) {
-  const color = useColor();
+  const color = useColor(), [own, others] = useMemo(() => [notes.filter((n) => n.bookId === bookId), notes.filter((n) => n.bookId !== bookId)], [notes, bookId]);
   const look = useMemo<Look>(() => ({ noted: marksOf(notes, row.words).words, breaks: breaksOf(notes, row.words), whole: false, lit: null, now, studying: true }), [notes, row, now]);
   const noted = notes.length > 0, tap = useCallback(() => { if (noted && !now) onOpen(index); }, [noted, now, onOpen, index]);
   return (
@@ -83,12 +82,13 @@ function StudyRow({ row, index, above, notes, now, bookId, names, page, onOpen, 
       {noted && !now && <Button look="bare" icon="note" tone={color.accent} style={{ alignSelf: "flex-start", paddingHorizontal: 0 }} onPress={() => onOpen(index)}>{count(notes.length, "note")}</Button>}
       {now && noted && (
         <Animated.View entering={FadeInDown.duration(320)} style={{ marginTop: 8, borderRadius: 24, paddingHorizontal: 16, paddingBottom: 16, backgroundColor: color.card, boxShadow: "0 8px 28px rgba(90,40,24,0.12)" }}>
-          {historyOf(notes, row.words, null).flatMap((g) => g.notes.map((n, i) => (
-            <View key={n.id} style={{ paddingTop: 16 }}>
-              {!i && !g.quote && <T as="smallStrong" tone={color.accent}>{`On the whole ${nounOf(row.unit)}`}</T>}
-              <NoteLine body={n.body} quote={i ? "" : g.quote} lang={row.lang}><NoteMeta note={n} book={n.bookId === bookId ? undefined : names?.get(n.bookId) ?? "Another book"} /></NoteLine>
+          <ReadNotes notes={own} row={row} />
+          {booksOf(others).map((id, i) => (
+            <View key={id} style={{ marginTop: 16, ...((own.length > 0 || i > 0) && { paddingTop: 16, borderTopWidth: 1, borderTopColor: color.line }) }}>
+              <FromBook id={id} name={names?.get(id) ?? AWAY} />
+              <View style={{ marginTop: -8 }}><ReadNotes notes={others.filter((n) => n.bookId === id)} row={row} /></View>
             </View>
-          )))}
+          ))}
         </Animated.View>
       )}
     </RowView>

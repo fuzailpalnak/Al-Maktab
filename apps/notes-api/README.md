@@ -18,6 +18,8 @@ npm test -w @almaktab/notes-api       # two phones against the server, in a data
 
 - **Back up this database.** Books can be extracted again; notes cannot. Live: `npm run live backup`.
 - **Before it is public:** https in front, `ALMAKTAB_NOTES_PASSWORD` set, `ALMAKTAB_NOTES_TRUST_PROXY=1` behind one proxy.
+- `answers` holds what people said of two texts (the same or not): two keys and a yes or no, never words. An app from before there were
+  any gets none and passes over their numbers; its update makes it ask for everything once more.
 - Every change takes the next number of its owner's count (`users.rev`); phones ask for what is above the last they saw.
 
 ## Who has a place, and how much room it takes

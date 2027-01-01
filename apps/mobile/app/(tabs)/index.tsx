@@ -8,7 +8,8 @@ import { count, plainTitle, titleOf, under } from "../../src/study/names.ts";
 import { Loading, StarSpinner, Working } from "../../src/ui/loading.tsx";
 import { Button, Cover, Fold, Icon, IconButton, OwnTitle, Pattern, Rise, Star, Surface, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
-import { useDeleteNotes } from "../../src/ui/delete-notes.tsx";
+import { useRemoveBook } from "../../src/ui/remove-book.tsx";
+import { useStudy } from "../../src/ui/study-book.tsx";
 import { useTakeNotes } from "../../src/ui/take-notes.tsx";
 import { color, coverOf, rubric } from "../../src/ui/theme.ts";
 
@@ -52,14 +53,14 @@ export default function Shelf() {
 /** What there is to study in a book, and under whom. */
 const about = (b: ShelfBook) => (b.notes ? `${count(b.notes, "note")} ${under(b.teachers).replace(/^[UO]/, (c) => c.toLowerCase())}` : "No notes yet");
 
-/** On the cover of a book: the pencil to take notes, the open book to study them, and the bin to delete them, when there are any. */
+/** On the cover of a book: the pencil to take notes, the open book to study them, and the bin to remove it. */
 function Doors({ book: b }: { book: ShelfBook }) {
-  const router = useRouter(), takeNotes = useTakeNotes(), deleteNotes = useDeleteNotes(), name = plainTitle(b.title, b.name), none = !b.notes && !b.linked, half = { flex: 1, width: undefined };
+  const study = useStudy(), takeNotes = useTakeNotes(), removeBook = useRemoveBook(), name = plainTitle(b.title, b.name), none = !b.notes && !b.linked, half = { flex: 1, width: undefined };
   return (
     <View style={{ position: "absolute", top: 144, left: 14, right: 8, flexDirection: "row", gap: 6 }}>
       <IconButton icon="edit" label={`Take notes in ${name}`} fill={color.card} style={half} onPress={() => takeNotes(b.id)} />
-      <IconButton icon="book" label={none ? `Study ${name}, once there are notes` : `Study ${name}`} disabled={none} {...(none && { tone: "#FFFFFF" })} fill={none ? "rgba(0,0,0,0.3)" : color.card} style={half} onPress={() => router.push(`/study/${b.id}?cover=1`)} />
-      {b.notes > 0 && <IconButton icon="bin" label={`Delete my notes in ${name}`} tone="#FFFFFF" fill="rgba(0,0,0,0.3)" style={half} onPress={() => deleteNotes(b)} />}
+      <IconButton icon="book" label={none ? `Study ${name}. No notes yet` : `Study ${name}`} {...(none && { tone: "#FFFFFF" })} fill={none ? "rgba(0,0,0,0.3)" : color.card} style={half} onPress={() => study(b)} />
+      <IconButton icon="bin" label={`Remove ${name}`} tone="#FFFFFF" fill="rgba(0,0,0,0.3)" style={half} onPress={() => removeBook(b)} />
     </View>
   );
 }
@@ -84,7 +85,7 @@ function AccountButton() {
 /** The book in hand: one press back to the place where the last lesson stopped. */
 function GoOn({ book: b, far }: Resume) {
   const wide = useWindowDimensions().width >= 380;
-  const router = useRouter(), takeNotes = useTakeNotes(), deleteNotes = useDeleteNotes(), none = !b.notes && !b.linked, write = () => takeNotes(b.id);
+  const study = useStudy(), takeNotes = useTakeNotes(), removeBook = useRemoveBook(), none = !b.notes && !b.linked, write = () => takeNotes(b.id);
   return (
     <View style={{ borderTopLeftRadius: 6, borderBottomLeftRadius: 6, borderTopRightRadius: 28, borderBottomRightRadius: 28, overflow: "hidden", boxShadow: "0 16px 32px rgba(40,24,16,0.2)" }}>
       <Surface tones={coverOf(b.id)} /><Pattern opacity={0.28} fade="corner" size={[350, 240]} /><Fold width={8} />
@@ -96,8 +97,8 @@ function GoOn({ book: b, far }: Resume) {
       </Pressable>
       <View style={{ flexDirection: "row", gap: 8, paddingLeft: 24, paddingRight: 16, paddingBottom: 24 }}>
         <Button look="light" big {...(wide && { icon: "edit" })} style={{ flex: 1.35, paddingHorizontal: 4 }} onPress={write}>Take notes</Button>
-        <Button look="light" big disabled={none} {...(wide && { icon: "book" })} style={{ flex: 1, paddingHorizontal: 4, ...(none && { opacity: 0.55 }) }} onPress={() => router.push(`/study/${b.id}?cover=1`)}>Study</Button>
-        {b.notes > 0 && <IconButton icon="bin" label="Delete my notes in this book" tone="#FFFFFF" fill="rgba(255,255,255,0.18)" style={{ width: 56, height: 56, borderRadius: 28 }} onPress={() => deleteNotes(b)} />}
+        <Button look="light" big {...(none && { tone: "#FFFFFF", label: "Study. No notes yet" })} {...(wide && { icon: "book" })} style={{ flex: 1, paddingHorizontal: 4, ...(none && { backgroundColor: "rgba(255,255,255,0.18)" }) }} onPress={() => study(b)}>Study</Button>
+        <IconButton icon="bin" label="Remove this book" tone="#FFFFFF" fill="rgba(255,255,255,0.18)" style={{ width: 56, height: 56, borderRadius: 28 }} onPress={() => removeBook(b)} />
       </View>
     </View>
   );

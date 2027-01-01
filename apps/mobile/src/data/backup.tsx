@@ -58,11 +58,12 @@ export async function fetchPlaces(store: Store): Promise<void> {
 /** On a new phone the notes arrive first; the books they were written in follow. */
 async function fetchMissing(store: Store, sync: Sync, shamela: Shamela): Promise<void> {
   if (sync.state.getting) return;
-  const ids = [...await store.missing(), ...await store.lacking()];
+  const wanted = async () => [...await store.missing(), ...await store.lacking()], ids = await wanted();
   let offline = false; // of our library; Shamela is another place
   try {
     for (const [i, id] of ids.entries()) {
       sync.getting(ids.length - i);
+      if (i && !(await wanted()).includes(id)) continue; // removed meanwhile
       try {
         if (isShamela(id)) await shamela.restore(id); else if (!offline) await store.saveBook(await studyBook(id));
       } catch { offline ||= !isShamela(id); /* tried again at the next backup */ }

@@ -40,7 +40,8 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   again in another book's printing.
 - **Two ways into a book**, chosen on its cover (`app/(tabs)/index.tsx`), never inside it: the pencil to take notes, the open book
   to study. Both show the book through `app/read/[id].tsx`; its address says how: `study` to study, `at` for a place, `notebook`
-  for the teacher whose lesson it is, `only` to study one teacher, `cover` for the opening cover.
+  for the teacher whose lesson it is, `only` to study one teacher. Studying goes through `useStudy` (`src/ui/study-book.tsx`), which
+  says so when a book has no notes yet. A book opens with a fade (`app/_layout.tsx`), and its page settles (`Settle`): nothing slides in.
 - **Whose lesson it is** is asked before a book opens for notes. Every way in goes through `useTakeNotes` (`src/ui/take-notes.tsx`):
   never push `/read/…` for taking notes yourself. It asks every time, also when there is only one teacher. An open book asks again
   when the app comes back to it after three hours or on another day (`lesson` in the store).
@@ -85,9 +86,11 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   (`#index` in `src/data/store.ts`). The library marks only verses; the rest is told by the words (`kindsOf` in `src/study/model.ts`).
 - **Search** is that same list, only shorter (`notedTexts` with words): it looks in the notes, their texts and translations, and the
   names of teachers and books. Texts without notes are not searched.
-- **Deleting a book's notes** (the bin on its cover) goes through `useDeleteNotes` (`src/ui/delete-notes.tsx`), which always asks.
+- **Removing a book** (the bin on its cover) goes through `useRemoveBook` (`src/ui/remove-book.tsx`), which always asks. A book with notes
+  goes with its notes, or only the notes go. Deleting single notes never removes a book, as a new one has none either.
   `deleteNotesIn` empties the notes and keeps only a mark of each, so that the next backup empties them on the server and on other
-  phones too. A single note keeps its words when it is deleted, for "Undo"; the server drops them after 30 days.
+  phones too. `removeBook` also marks its teachers as deleted, or the book would be fetched again (`missing`). On another phone the book
+  itself stays, without notes. A note written there meanwhile brings the teacher and the book back (`bringBack`). A single note keeps its words when it is deleted, for "Undo"; the server drops them after 30 days.
 - **Help** (`app/help/`) is all in `src/study/help.ts`. It names buttons as the app does: change both together.
 - **Revising** goes in rounds of eight texts, from one book or all: never remembered first, then the longest ago
   (`round` in `src/data/store.ts`). When a text was remembered is kept on this phone only; it is not backed up.

@@ -320,3 +320,40 @@ test("studying stops at every place with notes, in the order of the book, a text
   assert.deepEqual(stopsOf(rows, on).map((i) => rows[i]!.key), ["s:5:one", "s:5:one/0", "s:5:one/2"]);
   assert.deepEqual(stopsOf(rows, new Map()), []);
 });
+
+test("removing a book takes its notes and teachers with it, and nothing of any other book", async () => {
+  const store = await freshStore();
+  await store.saveBook(book(5, amal, unit("t:2", "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ")));
+  await store.saveBook(book(6, ummat));
+  const five = await store.start(5, "Ustadh Bilal"), six = await store.start(6, "Ustadh Bilal");
+  const write = (notebook: string, target: string, body: string) => store.addNote({ notebooks: [notebook], target, from: null, to: null, quote: "", heading: "h", body });
+  await write(five, "t:1", "mine"); await write(five, "t:2", "only here"); await write(six, "t:1", "in the other book");
+  await store.link();
+  await store.remember("last", { bookId: 5, far: 0.5 }); await store.remember("place:5", "x"); await store.remember("place:55", "y");
+  await store.removeBook(5);
+  assert.deepEqual((await store.shelf()).map((b) => [b.id, b.notes, b.teachers]), [[6, 1, ["Ustadh Bilal"]]]);
+  assert.equal(await store.book(5), null);
+  assert.deepEqual(await store.missing(), [], "it is not fetched again by itself");
+  assert.deepEqual([(await store.resume())!.book.id, await store.recall("place:5"), await store.recall("place:55")], [6, null, "y"]);
+  assert.deepEqual((await store.notedTexts()).map((t) => [t.target, t.books.map((b) => b.note)]), [["t:1", ["in the other book"]]]);
+  assert.equal((await store.db.get<{ n: number }>("SELECT (SELECT count(*) FROM texts WHERE book_id = 5) + (SELECT count(*) FROM book_texts WHERE book_id = 5) + (SELECT count(*) FROM met WHERE key = 't:2') AS n"))!.n, 0);
+  const left = await store.db.all<{ body: string; dirty: number }>("SELECT body, dirty FROM notes WHERE book_id = 5");
+  assert.deepEqual(left.map((n) => [n.body, n.dirty]), [["", 1], ["", 1]], "a mark of each goes to the server");
+
+  // taken from the library again it is a new book
+  await store.saveBook(book(5, amal));
+  assert.deepEqual([await store.teachers(5), (await store.notesIn(5)).length], [[], 0]);
+  const again = await store.start(5, "Ustadh Bilal");
+  assert.notEqual(again, five);
+});
+
+test("a note that another phone wrote in a removed book brings its teacher back", async () => {
+  const store = await freshStore();
+  await store.saveBook(book(5, amal));
+  const five = await store.start(5, "Ustadh Bilal");
+  await store.removeBook(5);
+  assert.equal(await store.bringBack(), false, "nothing to bring back");
+  await store.db.run(`INSERT INTO notes (id, notebook_id, book_id, target, quote, heading, body, search, created_at, updated_at, dirty) VALUES ('far', ?, 5, 't:1', '', '', 'new', 'new', 1, 1, 0)`, five);
+  assert.equal(await store.bringBack(), true);
+  assert.deepEqual([await store.missing(), (await store.notesIn(5)).map((n) => n.teachers)], [[5], [["Ustadh Bilal"]]]);
+});

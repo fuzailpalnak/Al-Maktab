@@ -133,3 +133,13 @@ test("notes on a long book open only the parts they stand on, and bring those pa
   assert.deepEqual((await two.parts(BOOK)).flatMap((x, i) => (x.here ? [i] : [])), [4]);
   assert.equal((await two.textOf(text!.key))!.unit!.key, text!.key, "the same key on every phone");
 });
+
+test("pages that arrive after their book was removed are not kept", async () => {
+  const store = await freshStore(), sections = read([page(1, "الأول", p("نص."))]);
+  const long = { id: BOOK, title: { ur: null, ar: "كتاب", roman: null }, name: "كتاب", author: null, kind: "book" as const, pageCount: 300, edition: 1, hasPdf: false, sections: [], chapters: [] };
+  await store.saveShamela(long, [{ page: 1, end: 30 }, { page: 31, end: 60 }], []);
+  await store.savePart(long, 0, sections);
+  await store.removeBook(BOOK);
+  await store.savePart(long, 1, sections);
+  for (const table of ["books", "parts", "book_texts", "texts"]) assert.equal((await store.db.get<{ n: number }>(`SELECT count(*) AS n FROM ${table}`))!.n, 0, table);
+});

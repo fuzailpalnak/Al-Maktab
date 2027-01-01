@@ -18,7 +18,7 @@ export const HELP: Topic[] = [
     { on: "A note under the wrong name", text: "Tap the marked word, then the name under the note, and choose the right one." },
   ] },
   { id: "study", icon: "book", title: "Study your notes", about: "Go through a book, note by note", items: [
-    { on: "Start", text: "On a book, tap Study. You see every text that has notes. Tap one, or start from the first." },
+    { on: "Start", text: "On a book, tap Study. You see every text that has notes. Tap one, or start from the first. A book without notes has nothing to study yet." },
     { on: "Go on", text: "Next, and the arrow on its left, take you from text to text. Nothing can be changed by accident here." },
     { on: "Only one teacher", text: "Tap a name above the list to see only what that teacher taught." },
     { on: "Notes from your other books", text: "When another book has the same verse or hadith, also in slightly other words, your notes from there follow under its name." },
@@ -45,7 +45,8 @@ export const HELP: Topic[] = [
     { on: "Go to another chapter", text: "Tap the list at the top of the book." },
     { on: "Footnotes", text: "A small number after a word has a footnote. It opens under the text." },
     { on: "The Quran text", text: "Verses in your books are recognised with the text of the Tanzil Project, tanzil.net.", link: "https://tanzil.net" },
-    { on: "Delete your notes in a book", text: "On the book, tap the bin. The app asks you first, because deleted notes cannot be brought back. The book stays." },
+    { on: "Remove a book", text: "On the book, tap the bin, then Remove book. Your notes in it are deleted too, and the app tells you first how many there are. You can get the book again at any time, but not the notes." },
+    { on: "Delete the notes, keep the book", text: "Tap the bin on the book, then Delete the notes, keep the book." },
   ] },
   { id: "safe", icon: "cloud", title: "Account and backup", about: "Where your notes are kept", items: [
     { on: "Are my notes backed up?", text: "Tap the person at the top of My books. It says where your notes are and when they were last backed up." },

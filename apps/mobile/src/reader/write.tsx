@@ -17,6 +17,7 @@ import { Undo } from "../ui/note-row.tsx";
 import { Button, Fade, Icon, IconButton, sheet, T } from "../ui/parts.tsx";
 import { AlsoNoted } from "./also-noted.tsx";
 import type { More } from "./by-part.tsx";
+import { PageSheet } from "../ui/page-sheet.tsx";
 import { ReaderTop, type Open } from "../ui/reader-top.tsx";
 import { Screen } from "../ui/screen.tsx";
 import { TeacherStars } from "../ui/teachers.tsx";
@@ -209,7 +210,7 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
   return (
     <Screen>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <ReaderTop title={plainTitle(book.title, book.name)} about={teacher ? under([teacher.name]) : "Under whom do you study?"} read={read} page={page} onPage={onPage}
+        <ReaderTop title={plainTitle(book.title, book.name)} about={teacher ? under([teacher.name]) : "Under whom do you study?"} read={read} page={page}
           open={top} onOpen={setTop} onContents={() => { setTop(null); if (more?.onContents) more.onContents(); else setContents(true); }} onWho={() => { setTop(null); setPick("lesson"); }} />
         <View style={{ flex: 1 }}>
           <FlashList {...props} extraData={{ on, others, names, chosen, page, activeSection, color }} ListHeaderComponent={more?.head} ListFooterComponent={more?.foot} onEndReached={more?.onEnd} onEndReachedThreshold={1}
@@ -266,6 +267,7 @@ export function Write({ book, rows, teachers, notebook: given, start, page, onPa
             {...(pick !== "lesson" && { onAlso: (t: Teacher) => void teach([...now, t.id]), onLeave: (t: Teacher) => void teach(now.filter((id) => !t.ids.includes(id))) })} />
         )}
       </KeyboardAvoidingView>
+      {top && <PageSheet page={page} onPage={onPage} onClose={() => setTop(null)} />}
     </Screen>
   );
 }

@@ -22,7 +22,7 @@ export function AsksTeacher({ children }: { children: ReactNode }) {
   const [asked, setAsked] = useState<{ bookId: number; way: Way; teachers: Teacher[] } | null>(null);
   const open = useCallback((bookId: number, way: Way, notebook: string) => {
     setAsked(null);
-    const path = `/read/${bookId}?notebook=${notebook}${way.at ? `&at=${encodeURIComponent(way.at)}` : "&cover=1"}` as "/";
+    const path = `/read/${bookId}?notebook=${notebook}${way.at ? `&at=${encodeURIComponent(way.at)}` : ""}` as "/";
     if (way.replace) replace(router, Number(way.replace), path); else router.push(path);
   }, [router]);
   const go = useCallback<Go>((bookId, way = {}) => {

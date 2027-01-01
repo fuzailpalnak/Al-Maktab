@@ -126,6 +126,10 @@ export function Wash({ pattern }: { pattern?: boolean }) {
 export function Rise({ after = 0, style, children }: { after?: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   return <Animated.View entering={FadeInDown.delay(after).duration(420)} style={style}>{children}</Animated.View>;
 }
+/** The page of a book that was just opened: there at once, and at rest a moment later. */
+export function Settle({ children }: { children: ReactNode }) {
+  return <Animated.View entering={FadeInDown.duration(320).withInitialValues({ opacity: 0, transform: [{ translateY: 14 }] })} style={{ flex: 1 }}>{children}</Animated.View>;
+}
 
 const ICONS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", up: "M5 15l7-7 7 7", down: "M5 9l7 7 7-7", close: "M6 6l12 12M18 6L6 18",

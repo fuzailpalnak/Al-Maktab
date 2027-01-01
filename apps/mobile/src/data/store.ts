@@ -128,6 +128,7 @@ export class Store {
     this.changed();
   }
   async #putPart(sql: Sql, book: ShamelaBook, nth: number, sections: StudySection[]): Promise<void> {
+    if (!(await sql.get("SELECT 1 FROM parts WHERE book_id = ? AND nth = ?", book.id, nth))) return; // the book was removed while this was on its way
     await sql.run("UPDATE parts SET data = ? WHERE book_id = ? AND nth = ?", JSON.stringify(sections), book.id, nth);
     const keys = [...new Set(sections.flatMap((s) => [s.key, ...s.units.map((u) => u.key)]))];
     for (let i = 0; i < keys.length; i += 200) {
@@ -398,12 +399,44 @@ export class Store {
    * the server and off other phones too. Notes on the same texts that were written in other books stay.
    */
   async deleteNotesIn(bookId: number): Promise<void> {
+    await this.db.transaction((sql) => this.#emptyNotes(sql, bookId));
+    this.changed();
+  }
+  async #emptyNotes(sql: Sql, bookId: number): Promise<void> {
+    await sql.run(`UPDATE notes SET deleted = 1, quote = '', heading = '', body = '', search = '', updated_at = ?, dirty = 1
+      WHERE book_id = ? AND (deleted = 0 OR body <> '')`, this.#now(), bookId);
+    await sql.run("DELETE FROM meta WHERE key IN (?, ?)", `draft:b${bookId}`, `study:${bookId}`);
+  }
+  /**
+   * Takes a book off this phone, and all notes written in it with it. Its teachers go too: a book that has any is fetched again
+   * (`missing`). Notes on the same texts that were written in other books stay.
+   */
+  async removeBook(bookId: number): Promise<void> {
     await this.db.transaction(async (sql) => {
-      await sql.run(`UPDATE notes SET deleted = 1, quote = '', heading = '', body = '', search = '', updated_at = ?, dirty = 1
-        WHERE book_id = ? AND (deleted = 0 OR body <> '')`, this.#now(), bookId);
-      await sql.run("DELETE FROM meta WHERE key IN (?, ?)", `draft:b${bookId}`, `study:${bookId}`);
+      await this.#emptyNotes(sql, bookId);
+      await sql.run("UPDATE notebooks SET deleted = 1, updated_at = ?, dirty = 1 WHERE book_id = ? AND deleted = 0", this.#now(), bookId);
+      // what was compared for texts that no other book here has
+      const gone = "(SELECT key FROM book_texts t WHERE book_id = ? AND NOT EXISTS (SELECT 1 FROM book_texts o WHERE o.key = t.key AND o.book_id <> t.book_id))";
+      await sql.run(`DELETE FROM links WHERE a IN ${gone} OR b IN ${gone}`, bookId, bookId);
+      await sql.run(`DELETE FROM met WHERE key IN ${gone}`, bookId);
+      for (const table of ["texts", "book_texts", "parts"]) await sql.run(`DELETE FROM ${table} WHERE book_id = ?`, bookId);
+      await sql.run("DELETE FROM books WHERE id = ?", bookId);
+      await sql.run("DELETE FROM meta WHERE key IN (?, ?) OR key LIKE ?", `place:${bookId}`, `lessons:${bookId}`, `inside:${bookId}:%`);
+      if ((await this.recall<Last>("last", sql))?.bookId === bookId) await this.remember("last", null, sql);
     });
     this.changed();
+  }
+  /**
+   * A note is worth more than a book removed without knowing of it: when another phone wrote one meanwhile, its teacher is
+   * brought back, and the book follows. Says whether there was any.
+   */
+  async bringBack(): Promise<boolean> {
+    const needed = `deleted = 1 AND id IN (SELECT notebook_id FROM notes WHERE deleted = 0
+      UNION SELECT j.value FROM notes n, json_each(n.also) j WHERE n.also <> '[]' AND n.deleted = 0)`;
+    if (!(await this.db.get(`SELECT 1 FROM notebooks WHERE ${needed} LIMIT 1`))) return false;
+    await this.db.run(`UPDATE notebooks SET deleted = 0, updated_at = max(updated_at + 1, ?), dirty = 1 WHERE ${needed}`, this.#now());
+    this.changed();
+    return true;
   }
 
   // --- texts that are the same ---

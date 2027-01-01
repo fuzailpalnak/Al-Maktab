@@ -1,0 +1,11 @@
+{
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_LIBRARY_URL": "https://almaktab-library.vercel.app",
+        "EXPO_PUBLIC_NOTES_URL": "https://almaktab-notes.vercel.app"
+      }
+    }
+  }
+}

@@ -5,9 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStored } from "../../src/data/use.tsx";
 import { byTarget, kindsOf, ownText, shownRows, stopsOf, targetOf, type Row } from "../../src/study/model.ts";
 import { count, plainTitle, textName } from "../../src/study/names.ts";
-import { CoverOpens } from "../../src/ui/cover-opens.tsx";
 import { Loading } from "../../src/ui/loading.tsx";
-import { Button, Fade, Header, rowStyle, T } from "../../src/ui/parts.tsx";
+import { Button, Fade, Header, rowStyle, Settle, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
 import { TeacherStars } from "../../src/ui/teachers.tsx";
 import { useTakeNotes } from "../../src/ui/take-notes.tsx";
@@ -15,7 +14,7 @@ import { color, script } from "../../src/ui/theme.ts";
 
 /** Where studying a book begins: every text of it that has notes, in the order of the book; of all teachers, or of one. */
 export default function StudyList() {
-  const params = useLocalSearchParams<{ id: string; cover?: string }>(), id = Number(params.id), router = useRouter(), takeNotes = useTakeNotes(), insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ id: string }>(), id = Number(params.id), router = useRouter(), takeNotes = useTakeNotes(), insets = useSafeAreaInsets();
   const found = useStored(async (s) => { const notes = await s.notesForBook(id); return { notes, at: await s.recall<string>(`study:${id}`), book: await s.book(id, notes.map((n) => n.target)) }; }, [id]), book = found?.book;
   const [wanted, setOnly] = useState<string | null>(null);
   const names = useMemo(() => { const s = new Set(found?.notes.flatMap((n) => n.teachers)); return [...s]; }, [found]);
@@ -30,7 +29,7 @@ export default function StudyList() {
   return (
     <Screen wash="plain">
       {!(book && texts) && <Loading>Opening your notes…</Loading>}
-      {book && texts && <>
+      {book && texts && <Settle>
         <Header title={plainTitle(book.title, book.name)} {...(notes > 0 && { sub: `${count(notes, "note")} on ${count(texts.length, texts.every((t) => t.row.unit) ? "text" : "place")}` })} />
         {names.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 20, paddingVertical: 4 }}>
           {[null, ...names].map((t) => <Button key={t ?? ""} look={t === only ? "on" : "quiet"} onPress={() => setOnly(t)}>{t ?? "All teachers"}</Button>)}
@@ -43,8 +42,7 @@ export default function StudyList() {
           {texts.length ? <Button look="main" big onPress={() => open(texts[Math.max(0, at)]!.row)}>{at < 0 ? "Start from the first" : `Continue, ${at + 1} of ${texts.length}`}</Button>
             : <Button look="main" big icon="edit" onPress={() => takeNotes(id, { replace: true })}>Take notes</Button>}
         </View>
-      </>}
-      {!!params.cover && <CoverOpens id={id} />}
+      </Settle>}
     </Screen>
   );
 }

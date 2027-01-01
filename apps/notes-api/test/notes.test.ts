@@ -430,3 +430,25 @@ test("nobody sees another person's answers, and they go with the account", async
   await a.sync.deleteAccount();
   assert.equal(await a.sync.unsent(), true, "as if never sent");
 });
+
+test("a book removed on one phone loses its notes on the other, unless one was written there meanwhile", async () => {
+  const who = person(), a = await phone(), b = await phone();
+  await a.sync.signIn(await proofOf(who));
+  const teacher = await a.store.start(5, "Ustadh Bilal");
+  await write(a, teacher, "first"); await a.sync.run();
+  await b.sync.signIn(await proofOf(who));
+  assert.deepEqual(await bodies(b), ["first"]);
+
+  await a.store.removeBook(5); await a.sync.run(); await b.sync.run();
+  assert.deepEqual([await bodies(b), (await b.store.teachers(5)).length, await a.store.missing()], [[], 0, []]);
+
+  // once more, and this time the other phone writes before it hears of it
+  await a.store.saveBook(book(5, unit("t:1", "نص الحديث")));
+  const again = await a.store.start(5, "Ustadh Bilal");
+  await write(a, again, "second"); await a.sync.run(); await b.sync.run();
+  await write(b, again, "meanwhile");
+  await a.store.removeBook(5); await a.sync.run(); await b.sync.run(); await a.sync.run();
+  assert.deepEqual(await bodies(b), ["meanwhile"]);
+  assert.deepEqual([await bodies(a), await a.store.missing()], [["meanwhile"], [5]], "and the book is fetched again for it");
+  assert.deepEqual([a.sync.state.error, b.sync.state.error], ["", ""]);
+});

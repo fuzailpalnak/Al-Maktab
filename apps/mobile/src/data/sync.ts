@@ -160,7 +160,7 @@ export class Sync {
     this.#running = (async () => {
       this.#set({ busy: true });
       try {
-        do { this.#again = false; await this.#round(); } while (this.#again);
+        do { this.#again = false; await this.#round(); } while (await this.#store.bringBack() || this.#again);
         const at = Date.now();
         await this.#store.remember("synced", at);
         this.#set({ busy: false, error: "", at });

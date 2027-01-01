@@ -21,7 +21,8 @@ import { Shamela } from "../src/data/shamela.ts";
 import type { Store } from "../src/data/store.ts";
 import { ShamelaContext, StoreContext } from "../src/data/use.tsx";
 import { T } from "../src/ui/parts.tsx";
-import { AsksToDelete } from "../src/ui/delete-notes.tsx";
+import { AsksToRemove } from "../src/ui/remove-book.tsx";
+import { AsksToStudy } from "../src/ui/study-book.tsx";
 import { AsksTeacher } from "../src/ui/take-notes.tsx";
 import { Teachers } from "../src/ui/teachers.tsx";
 import { Splash, SplashGone } from "../src/ui/splash.tsx";
@@ -51,14 +52,17 @@ export default function Layout() {
           <SplashGone value={gone}><StoreContext value={store}>
             <SyncContext value={sync}><ShamelaContext value={shamela}>
               <StatusBar style="dark" />
-              <Teachers><AsksTeacher><AsksToDelete>
+              <Teachers><AsksTeacher><AsksToStudy><AsksToRemove>
               <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper }, animation: "slide_from_right" }}>
                 <Stack.Screen name="(tabs)" options={{ animation: "fade" }} />
                 <Stack.Screen name="sign-in" options={{ animation: "fade", gestureEnabled: false }} />
                 <Stack.Screen name="welcome" options={{ animation: "fade" }} />
+                {/* a book does not come from a side: the shelf gives way to its page, which settles by itself (Settle) */}
+                <Stack.Screen name="read/[id]" options={{ animation: "fade", animationDuration: 260 }} />
+                <Stack.Screen name="study/[id]" options={{ animation: "fade", animationDuration: 260 }} />
                 <Stack.Screen name="revise/[id]" options={{ animation: "slide_from_bottom" }} />
               </Stack>
-              </AsksToDelete></AsksTeacher></Teachers>
+              </AsksToRemove></AsksToStudy></AsksTeacher></Teachers>
             </ShamelaContext></SyncContext>
           </StoreContext></SplashGone>
         </KeyboardProvider>

@@ -11,6 +11,7 @@ import { breaksOf, byTarget, marksOf, stopsOf, targetOf, type Note, type Row } f
 import { AWAY, count, plainTitle } from "../study/names.ts";
 import { Button, Fade, IconButton, T } from "../ui/parts.tsx";
 import { booksOf, FromBook, ReadNotes } from "../ui/read-notes.tsx";
+import { PageSheet } from "../ui/page-sheet.tsx";
 import { ReaderTop, type Open } from "../ui/reader-top.tsx";
 import { Screen } from "../ui/screen.tsx";
 import { useColor, type Page } from "../ui/theme.ts";
@@ -45,7 +46,7 @@ export function Study({ book, rows, notes: all, only, start, page, onPage }: Pro
 
   return (
     <Screen>
-      <ReaderTop title={plainTitle(book.title, book.name)} about={only ? `Study, only ${only}` : several ? "Study, all teachers" : "Study"} read={read} open={top} onOpen={setTop} page={page} onPage={onPage} />
+      <ReaderTop title={plainTitle(book.title, book.name)} about={only ? `Study, only ${only}` : several ? "Study, all teachers" : "Study"} read={read} open={top} onOpen={setTop} page={page} />
       <View style={{ flex: 1 }}>
         <FlashList {...props} extraData={{ on, current, page, color, names }}
           renderItem={({ item, index }) => <StudyRow row={item} index={index} above={rows[index - 1]} notes={on.get(targetOf(item)) ?? NONE} now={index === current} bookId={book.id} names={names} page={page} onOpen={open} onReveal={reveal} />} />
@@ -62,6 +63,7 @@ export function Study({ book, rows, notes: all, only, start, page, onPage }: Pro
           ) : <T tone={color.soft} style={{ textAlign: "center", paddingBottom: 12 }}>There are no notes in this book yet.</T>}
         </View>
       </View>
+      {top && <PageSheet page={page} onPage={onPage} onClose={() => setTop(null)} />}
     </Screen>
   );
 }

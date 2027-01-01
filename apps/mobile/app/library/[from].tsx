@@ -139,7 +139,7 @@ function Books({ from, given }: { from: From; /** Typed in the other library */ 
         </View>
         {got && <Animated.View entering={FadeIn.duration(250)}>
           <T as="title" style={{ paddingTop: 20, paddingBottom: 16 }} accessibilityRole="header">I am studying this book under</T>
-          <AskProfessor focus onChoose={(p) => store.start(got.id, p).then((n) => replace(router, 2, `/read/${got.id}?notebook=${n}&cover=1`))} />
+          <AskProfessor focus onChoose={(p) => store.start(got.id, p).then((n) => replace(router, 2, `/read/${got.id}?notebook=${n}`))} />
         </Animated.View>}
       </Animated.View>}
       </KeyboardAvoidingView>

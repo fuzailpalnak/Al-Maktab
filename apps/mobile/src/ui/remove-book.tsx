@@ -42,7 +42,7 @@ export function AsksToRemove({ children }: { children: ReactNode }) {
         {book.notes > 0 && <Button big disabled={!!busy} busy={busy === "notes"} onPress={() => void remove("notes")}>Delete the notes, keep the book</Button>}
         <Button look="bare" disabled={!!busy} onPress={close}>{book.notes ? "Keep everything" : "Keep the book"}</Button>
       </Notice>}
-      {!!done && <Animated.View entering={FadeInDown.duration(300)} exiting={FadeOut.duration(200)} accessibilityLiveRegion="polite" style={{ position: "absolute", left: 20, right: 20, bottom: Math.max(insets.bottom, 8) + 88, alignItems: "center", pointerEvents: "none" }}>
+      {!!done && <Animated.View entering={FadeInDown.duration(300)} exiting={FadeOut.duration(200)} accessibilityLiveRegion="polite" style={{ position: "absolute", left: 20, right: 20, bottom: Math.max(insets.bottom, 8) + 164 /* over Get a book */, alignItems: "center", pointerEvents: "none" }}>
         <View style={{ width: "100%", maxWidth: 440, paddingVertical: 14, paddingHorizontal: 20, borderRadius: 26, backgroundColor: color.ink }}><T as="small" tone={color.onInk} style={{ textAlign: "center" }}>{done}</T></View>
       </Animated.View>}
     </RemoveBook>

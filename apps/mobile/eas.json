@@ -1,11 +1,17 @@
 {
+  "cli": {
+    "appVersionSource": "remote"
+  },
   "build": {
     "preview": {
       "distribution": "internal",
+      "node": "24.16.0",
+      "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_LIBRARY_URL": "https://almaktab-library.vercel.app",
         "EXPO_PUBLIC_NOTES_URL": "https://almaktab-notes.vercel.app"
-      }
+      },
+      "channel": "preview"
     }
   }
 }

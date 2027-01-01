@@ -38,8 +38,8 @@ export const HELP: Topic[] = [
     { on: "Next time", text: "Texts you have not remembered yet come first, then those you saw longest ago." },
   ] },
   { id: "book", icon: "list", title: "Books and reading", about: "Get books, text size, night page", items: [
-    { on: "Get a book", text: "On My books, tap Get a book and choose a library: that of Sheikh Abu Zaid, or Shamela. The book stays on your phone, so it opens without internet." },
-    { on: "A book from Shamela", text: "Choose Shamela Library, type the name of the book in Arabic, and tap Add." },
+    { on: "Get a book", text: "On My books, tap Get a book at the bottom and choose a library: that of Sheikh Abu Zaid, or Shamela. The book stays on your phone, so it opens without internet." },
+    { on: "A book from Shamela", text: "Choose Shamela Library, type the name of the book in Arabic, and tap Add. Under each name you see its author." },
     { on: "A long book from Shamela", text: "Its contents open first. Tap a chapter to get it, or the arrow beside it to see what is inside. Get all brings the whole book, while the app stays open." },
     { on: "Text size, Urdu, Roman and night", text: "In a book, tap Aa at the top." },
     { on: "Go to another chapter", text: "Tap the list at the top of the book." },

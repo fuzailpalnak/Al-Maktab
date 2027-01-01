@@ -65,6 +65,7 @@ Once: make both accounts, then `npx vercel login` and `npx wrangler login`.
 npm run deploy backends   # packs, sends and checks both; again after every change to them
 npm run deploy website    # from here on the library is public
 npm run live mobile       # the app on your phone, with the live library and notes
+npm run live publish      # the app on Expo's servers: opens in Expo Go without this computer, for members of its Expo account only
 ```
 
 - **Vercel Hobby is for non-commercial use only.** Before the project earns money in any way: `npm run deploy google` puts

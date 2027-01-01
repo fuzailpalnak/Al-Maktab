@@ -32,13 +32,13 @@ async function on<T>(url: string, task: (db: pg.Client) => Promise<T>): Promise<
 }
 
 /** Runs a program with the connection in its environment, so that no password shows in the list of processes. */
-function run(program: string, args: string[], env: Record<string, string> = {}, url?: string): void {
+function run(program: string, args: string[], env: Record<string, string> = {}, url?: string, cwd = root): void {
   if (url) {
     const u = new URL(url), part = (s: string) => decodeURIComponent(s);
     Object.assign(env, { PGHOST: u.hostname, PGPORT: u.port || "5432", PGUSER: part(u.username), PGPASSWORD: part(u.password), PGDATABASE: part(u.pathname.slice(1)) },
       u.searchParams.has("sslmode") && { PGSSLMODE: "verify-full", PGSSLROOTCERT: "system" });
   }
-  const { status, error } = spawnSync(program, args, { cwd: root, stdio: "inherit", env: { ...process.env, ...env } });
+  const { status, error } = spawnSync(program, args, { cwd, stdio: "inherit", env: { ...process.env, ...env } });
   if (error || status !== 0) throw new Stop(`${program} failed${error ? `: ${error.message}` : ""}`);
 }
 
@@ -169,7 +169,12 @@ function extractor(args: string[]): void {
 }
 
 /** The app on your phone (Expo Go) with the live library and notes instead of this computer's. */
-const mobile = () => run("npm", ["run", "mobile"], { EXPO_PUBLIC_LIBRARY_URL: need("LIVE_LIBRARY_URL"), EXPO_PUBLIC_NOTES_URL: need("LIVE_NOTES_URL") });
+const servers = () => ({ EXPO_PUBLIC_LIBRARY_URL: need("LIVE_LIBRARY_URL"), EXPO_PUBLIC_NOTES_URL: need("LIVE_NOTES_URL") });
+const mobile = () => run("npm", ["run", "mobile"], servers());
+
+/** The app as it is now, put on Expo's servers: it opens in Expo Go without this computer, and apps installed from a build take it over. */
+const publish = () => run("npx", ["--yes", "eas-cli@28.5.0", "update", "--channel", "preview", "--environment", "preview", "--message", `Published ${new Date().toISOString().slice(0, 16)}`],
+  servers(), undefined, resolve(root, "apps/mobile"));
 
 const [command, ...rest] = process.argv.slice(2);
 try {
@@ -179,7 +184,8 @@ try {
   else if (command === "backup") await backup();
   else if (command === "extractor" && rest.length) extractor(rest);
   else if (command === "mobile") mobile();
-  else throw new Stop("npm run live setup | check | people | backup | extractor <command> | mobile");
+  else if (command === "publish") publish();
+  else throw new Stop("npm run live setup | check | people | backup | extractor <command> | mobile | publish");
 } catch (error) {
   // Database errors are shown by their message only: the full error can carry the connection.
   console.error(error instanceof Error ? error.message || (error as { code?: string }).code : error);

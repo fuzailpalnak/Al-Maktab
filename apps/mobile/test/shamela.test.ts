@@ -143,3 +143,38 @@ test("pages that arrive after their book was removed are not kept", async () => 
   await store.savePart(long, 1, sections);
   for (const table of ["books", "parts", "book_texts", "texts"]) assert.equal((await store.db.get<{ n: number }>(`SELECT count(*) AS n FROM ${table}`))!.n, 0, table);
 });
+
+test("authors come after the names, are remembered, and let an added book go first", async () => {
+  const store = await freshStore(), ids = Array.from({ length: 12 }, (_, i) => SHAMELA + 20 + i), asked: string[] = [];
+  const get: Get = async (path) => {
+    asked.push(path);
+    await new Promise((r) => setTimeout(r, 2));
+    if (path.startsWith("/ajax/books/")) return JSON.stringify({ results: { items: ids.map((id) => ({ id: String(id - SHAMELA), text: `كتاب ${id}` })) } });
+    const n = Number(/^\/book\/(\d+)$/.exec(path)?.[1]);
+    if (n === 21) throw new Error("lost");
+    return n ? `<h1>كتاب</h1><p class="page-sub">${n === 22 ? "" : `<a href="/author/5">مؤلف ${n}</a>`}</p>` : null;
+  };
+  const shamela = new Shamela(store, get), ask = (which: number[]) => new Promise<Map<number, string | null>>((done) => { const all = new Map<number, string | null>(); shamela.authors(which, (id, a) => { all.set(id, a); if (all.size === which.length) done(all); }); });
+  const found = await shamela.search("كتاب");
+  assert.ok(found.every((f) => f.author === undefined));
+  const first = ask(ids);
+  await assert.rejects(shamela.add(SHAMELA + 99, null)); // has no pages here; only its turn matters
+  assert.ok(asked.indexOf("/book/99") <= 5, "goes before the authors that still wait");
+  const all = await first;
+  assert.deepEqual([all.get(ids[0]!), all.get(ids[1]!), all.get(ids[2]!), all.get(ids[11]!)], ["مؤلف 20", null, null, "مؤلف 31"], "one that is lost does not stop the others");
+  const again = await shamela.search("كتاب");
+  assert.deepEqual(again.filter((f) => f.author === undefined).map((f) => f.id), [ids[1], ids[2]], "only what is not known is asked for again");
+});
+
+test("authors are not asked for any more when the search changed, nor without a connection", async () => {
+  const store = await freshStore(), ids = Array.from({ length: 20 }, (_, i) => SHAMELA + 20 + i), asked: string[] = [], told: number[] = [];
+  let down = false;
+  const shamela = new Shamela(store, async (path) => { asked.push(path); await new Promise((r) => setTimeout(r, 2)); if (down) throw new Error("down"); return `<h1>كتاب</h1><p class="page-sub"><a href="/author/5">فلان</a></p>`; });
+  shamela.authors(ids, (id) => told.push(id))();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual([asked.length, told.length], [4, 0]);
+  assert.equal(await store.recall(`author:${ids[0]}`), "فلان", "what was on its way is kept");
+  down = true; asked.length = 0;
+  await new Promise<void>((done) => { let n = 0; shamela.authors(ids, (_, a) => { assert.equal(a, null); if (++n === ids.length) done(); }); });
+  assert.ok(asked.length < 10, "gives up soon");
+});

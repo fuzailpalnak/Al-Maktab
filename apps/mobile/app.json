@@ -1,22 +1,65 @@
 {
   "expo": {
     "name": "Al-Maktab Notes",
-    "slug": "almaktab-notes",
+    "slug": "al-maktab",
     "scheme": "almaktab",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
-    "ios": { "bundleIdentifier": "app.almaktab.notes", "supportsTablet": true },
-    "android": {
-      "package": "app.almaktab.notes",
-      "adaptiveIcon": { "foregroundImage": "./assets/icon-foreground.png", "backgroundColor": "#A8241C" }
+    "ios": {
+      "bundleIdentifier": "app.almaktab.notes",
+      "supportsTablet": true
     },
-    "web": { "bundler": "metro", "output": "single" },
+    "android": {
+      "package": "com.cypherics.almaktab",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-foreground.png",
+        "backgroundColor": "#A8241C"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
     "plugins": [
-      ["expo-router", { "root": "app" }],
-      "expo-font", "expo-secure-store", "expo-sqlite", "expo-status-bar", "expo-web-browser",
-      ["expo-splash-screen", { "image": "./assets/icon-foreground.png", "imageWidth": 160, "backgroundColor": "#A8241C" }]
-    ]
+      [
+        "expo-router",
+        {
+          "root": "app"
+        }
+      ],
+      "expo-font",
+      "expo-secure-store",
+      "expo-sqlite",
+      "expo-status-bar",
+      "expo-web-browser",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon-foreground.png",
+          "imageWidth": 160,
+          "backgroundColor": "#A8241C"
+        }
+      ]
+    ],
+    "extra": {
+      "router": {
+        "root": "app",
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "b345056d-dab4-4598-93e3-da73847bdbae"
+      }
+    },
+    "owner": "cypherics",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/b345056d-dab4-4598-93e3-da73847bdbae"
+    }
   }
 }

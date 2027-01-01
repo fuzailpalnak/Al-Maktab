@@ -73,6 +73,8 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
     open only the parts that have notes.
   - The keys of its texts and titles say on which page they stand (`p:<book>:<page>:…`), so a new phone fetches the pages with notes again.
     They are its own: a hadith in it is found in our library by its words, see above.
+  - Its search gives names only. The author of each book found is read from the book's own page a moment later (`authors`), behind
+    everything someone waits for, and is remembered in `meta` (`author:…`).
   - A browser is not let in by Shamela: there `metro.config.cjs` passes the requests on. Restart `npm run mobile` after changing that file.
 - **Waiting** is shown by `src/ui/loading.tsx`: `Loading` for a screen (only after a moment, so that quick ones do not flicker),
   `Working` for a line, and `busy` on a `Button` for what it began, which also keeps it from being pressed twice.

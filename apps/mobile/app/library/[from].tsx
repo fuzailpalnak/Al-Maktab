@@ -18,10 +18,12 @@ import { LightBar, Screen } from "../../src/ui/screen.tsx";
 import { replace, useTakeNotes } from "../../src/ui/take-notes.tsx";
 import { color, font, script } from "../../src/ui/theme.ts";
 
+/** Height of the line with the author, the same before it is there: the list must not move under a finger. */
+const AUTHOR = 26;
 /** A book of ours or of Shamela, as far as the list knows it. */
-interface Listed { id: number; title: Title; name: string; about: string }
+interface Listed { id: number; title: Title; name: string; about: string; /** Of a book of Shamela: undefined while it is on its way, null when it is not known */ author?: string | null }
 const listed = (b: Book): Listed => ({ id: b.id, title: b.title, name: b.name, about: [b.author, `${b.pageCount} pages`].filter(Boolean).join(", ") });
-const ofShamela = ({ id, title }: Found): Listed => ({ id, title: { ur: null, ar: title, roman: null }, name: title, about: "" });
+const ofShamela = ({ id, title, author }: Found): Listed => ({ id, title: { ur: null, ar: title, roman: null }, name: title, about: "", author });
 
 /** What Shamela says to the words typed. It lists its books by their Arabic names, and answers from three letters on. */
 type Answer = "short" | "none" | "searching" | { error: string } | { found: Listed[] };
@@ -37,6 +39,12 @@ function useShamelaBooks(typed: string): { answer: Answer; again: () => void } {
     const soon = setTimeout(() => void shamela.search(typed).then((found): Answer => ({ found: found.map(ofShamela) }), (e: Error): Answer => ({ error: e.message })).then((answer) => { if (live) setGot({ typed, answer }); }), 500);
     return () => { live = false; clearTimeout(soon); };
   }, [shamela, typed, ask, tries]);
+  // the names stand there at once, and the authors come after them
+  const found = got?.typed === typed && typeof got.answer === "object" && "found" in got.answer ? got.answer.found : null, ids = found?.filter((b) => b.author === undefined).map((b) => b.id).join();
+  useEffect(() => {
+    if (!ids) return;
+    return shamela.authors(ids.split(",").map(Number), (id, author) => setGot((g) => (g && typeof g.answer === "object" && "found" in g.answer ? { ...g, answer: { found: g.answer.found.map((b) => (b.id === id ? { ...b, author } : b)) } } : g)));
+  }, [shamela, got?.typed, typed]);
   return { answer: !arabic ? "none" : letters.length < 3 ? "short" : got?.typed === typed ? got.answer : "searching", again: () => setTries((n) => n + 1) };
 }
 
@@ -119,9 +127,13 @@ function Books({ from, given }: { from: From; /** Typed in the other library */ 
           </Empty>
         )}
         renderItem={({ item: b }) => (
-          <View style={{ ...rowStyle, minHeight: own ? 92 : 84 }}>
+          <View style={{ ...rowStyle, minHeight: own ? 92 : 88, paddingVertical: own ? undefined : 10 }}>
             <Spine id={b.id} />
-            {!own ? <Text style={[script("ar", 20), { flex: 1, lineHeight: 32, color: color.ink }]}>{b.name}</Text> : <View style={{ flex: 1 }}>
+            {!own ? <View style={{ flex: 1 }}>
+              <Text style={[script("ar", 20), { lineHeight: 32, color: color.ink }]}>{b.name}</Text>
+              {b.author ? <Text style={[script("ar", 16), { lineHeight: AUTHOR, color: color.soft }]}>{b.author}</Text>
+                : b.author === undefined && <View style={{ height: AUTHOR, justifyContent: "center", alignItems: "flex-end" }}><View style={{ width: 88, height: 10, borderRadius: 5, backgroundColor: color.line }} /></View>}
+            </View> : <View style={{ flex: 1 }}>
               <T as="strong" name numberOfLines={2}>{plainTitle(b.title, b.name)}</T>
               <T as="small" tone={color.soft}>{b.about}</T>
             </View>}

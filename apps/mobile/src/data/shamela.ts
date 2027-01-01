@@ -11,7 +11,10 @@ export interface Getting { far: number; failed: boolean }
 const AT_ONCE = 4;
 interface Job { run: () => Promise<void>; drop: () => void; group: Group }
 /** Requests that make sense only together: when one fails, the rest are not sent. */
-interface Group { soon: boolean; over: boolean }
+interface Group { soon: boolean; /** Before what is not `soon`, but after all that is */ next?: boolean; over: boolean }
+const turnOf = (g: Group) => (g.soon ? 2 : g.next ? 1 : 0);
+/** So many authors in a row that do not come mean that the rest would not either. */
+const LOST = 3;
 
 /** Fetches books from Shamela straight to this phone. Our own servers never see them. */
 export class Shamela {
@@ -40,7 +43,7 @@ export class Shamela {
     return new Promise((done, fail) => {
       const job: Job = { group, drop: () => fail(new Error("Not needed any more.")), run: () => this.#get(path).then(done, (e: unknown) => { group.over = true; fail(e as Error); }) };
       // what someone waits for goes before what is fetched behind their back
-      const at = group.soon ? this.#waiting.findIndex((j) => !j.group.soon) : -1;
+      const at = this.#waiting.findIndex((j) => turnOf(j.group) < turnOf(group));
       if (at < 0) this.#waiting.push(job); else this.#waiting.splice(at, 0, job);
       this.#next();
     });
@@ -55,10 +58,28 @@ export class Shamela {
     }
   }
 
-  /** Books by their Arabic names. */
+  /** Books by their Arabic names, with the authors that were asked for before. */
   async search(typed: string): Promise<Found[]> {
     const json = await this.#fetch(`/ajax/books/?term=${encodeURIComponent(forShamela(typed))}`, { soon: true, over: false });
-    return json ? readFound(json) : [];
+    return Promise.all((json ? readFound(json) : []).map(async (f) => { const author = await this.#store.recall<string>(`author:${f.id}`); return author ? { ...f, author } : f; }));
+  }
+  /**
+   * Who wrote these books, each from its own page there and told as soon as it is known; null when it cannot be known now.
+   * Nobody has to wait for it: adding a book goes before. Returns what stops it.
+   */
+  authors(bookIds: number[], tell: (bookId: number, author: string | null) => void): () => void {
+    const groups = bookIds.map((): Group => ({ soon: false, next: true, over: false })), stop = () => { for (const g of groups) g.over = true; };
+    let lost = 0, live = true;
+    bookIds.forEach((id, i) => void (async () => {
+      let author: string | null = null;
+      try {
+        author = readCard(await this.#fetch(`/book/${id - SHAMELA}`, groups[i]!) ?? "")?.author ?? null;
+        lost = 0;
+        if (author) await this.#store.remember(`author:${id}`, author);
+      } catch { if (++lost >= LOST) stop(); }
+      if (live) tell(id, author);
+    })());
+    return () => { live = false; stop(); };
   }
 
   /** Puts a book on the phone: all of a short one, and of a long one its contents. `title` as the search gave it. */

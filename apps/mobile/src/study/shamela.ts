@@ -6,7 +6,7 @@ import { fold, isQuiet } from "@almaktab/reading";
 export const SHAMELA = 1_000_000_000;
 export const isShamela = (bookId: number) => bookId > SHAMELA;
 
-export interface Found { id: number; title: string }
+export interface Found { id: number; title: string; /** Its search does not tell this: undefined until the book's own page was asked */ author?: string }
 /** A line of the contents. `node`: there is more inside it, which has to be asked for. */
 export interface Chapter { title: string; page: number; node: number | null }
 export interface Card { title: string; author: string | null; chapters: Chapter[] }

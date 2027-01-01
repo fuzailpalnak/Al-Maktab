@@ -23,7 +23,9 @@ export async function askGoogle(): Promise<SignIn | null> {
   const verifier = `${Crypto.randomUUID()}${Crypto.randomUUID()}`;
   const challenge = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier);
   await request(`${NOTES}/health/live`); // without internet it is said here, not by an empty browser page
-  const back = web ? `${window.location.origin}/account` : Linking.createURL("account");
+  // An iPhone's sign-in window hands this address to whoever opened it, so it works in Expo Go too, also in a published app, whose own address
+  // the notes server does not know. Android needs the address that really opens the app.
+  const back = web ? `${window.location.origin}/account` : Platform.OS === "ios" ? "almaktab://account" : Linking.createURL("account");
   const start = `${NOTES}/v1/google/start?${new URLSearchParams({ challenge, back })}`;
   if (web) { // the whole page goes there: the headers our database needs in a browser cut it off from a second window
     window.sessionStorage.setItem(KEPT, verifier);

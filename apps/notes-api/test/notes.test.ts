@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import type { Session, SignIn, SyncReply } from "@almaktab/contracts";
 import pg from "pg";
 import { Sync, type Post } from "../../mobile/src/data/sync.ts";
+import { after as next } from "../../mobile/src/study/schedule.ts";
 import { book, freshStore, unit } from "../../mobile/test/helpers.ts";
 import { buildApp } from "../src/app.ts";
 import { config } from "../src/config.ts";
@@ -451,4 +452,47 @@ test("a book removed on one phone loses its notes on the other, unless one was w
   assert.deepEqual(await bodies(b), ["meanwhile"]);
   assert.deepEqual([await bodies(a), await a.store.missing()], [["meanwhile"], [5]], "and the book is fetched again for it");
   assert.deepEqual([a.sync.state.error, b.sync.state.error], ["", ""]);
+});
+
+const schedule = async (p: Awaited<ReturnType<typeof phone>>) => (await p.store.db.all<object>("SELECT target, due_day, reps, dirty FROM reviews ORDER BY target")).map((r) => ({ ...r }));
+const pause = () => new Promise((r) => setTimeout(r, 5));
+
+test("when a text comes back reaches the other phone, the later answer stands, and one can be taken back", async () => {
+  const who = person(), a = await phone(), b = await phone();
+  await write(a, await a.store.start(5, "X"), "one");
+  const now = Date.now() + 1, knew = next(null, "knew", now), forgot = next(null, "forgot", now);
+  await a.store.review("t:1", knew, "knew");
+  await a.sync.signIn(await proofOf(who)); await b.sync.signIn(await proofOf(who));
+  assert.deepEqual([(await b.store.toRevise())!.texts, (await b.store.round(null))[0]!.memory, await a.sync.unsent()], [0, knew, false], "to the last digit");
+  await a.store.review("t:1", forgot, "forgot"); await pause(); await b.store.review("t:1", null, null);
+  await b.sync.run(); await a.sync.run(); await b.sync.run();
+  for (const p of [a, b]) { assert.deepEqual(await schedule(p), [{ target: "t:1", due_day: 0, reps: 0, dirty: 0 }]); assert.equal((await p.store.toRevise())!.texts, 1, "new again"); }
+  for (let i = 0; i < 450; i++) await a.store.review(`t:${i}`, knew, "knew");
+  await a.sync.run(); await b.sync.run();
+  assert.equal((await schedule(b)).length, 450, "more than one batch");
+  assert.deepEqual(await schedule(b), await schedule(a));
+  const c = await phone(); await c.sync.signIn(await proofOf(person()));
+  assert.deepEqual(await schedule(c), [], "nobody sees another person's");
+  await a.sync.signOut();
+  assert.deepEqual([await schedule(a), await a.store.db.all("SELECT 1 FROM review_log")], [[], []]);
+});
+
+test("schedules wait for a server that does not know them, without asking it over and over", async () => {
+  const who = person();
+  let old = true, asked = 0;
+  const a = await phone(async <T>(path: string, body: unknown, token?: string) => {
+    if (path === "/v1/sync") asked++;
+    if (!old || path !== "/v1/sync") return post<T>(path, body, token);
+    const { reviews: _, ...rest } = body as { reviews: unknown };
+    return post<T>(path, rest, token);
+  });
+  for (let i = 0; i < 210; i++) await a.store.review(`t:${i}`, next(null, "knew", Date.now()), "knew");
+  await a.sync.signIn(await proofOf(who));
+  assert.deepEqual([a.sync.state.error, asked, await a.sync.unsent()], ["", 1, false]);
+  await write(a, await a.store.start(5, "X"), "still backed up"); await a.sync.run();
+  assert.equal(await a.sync.waiting(), 0);
+  old = false;
+  await a.sync.run();
+  const b = await phone(); await b.sync.signIn(await proofOf(who));
+  assert.deepEqual([(await schedule(b)).length, await bodies(b)], [210, ["still backed up"]]);
 });

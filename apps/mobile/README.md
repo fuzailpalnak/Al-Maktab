@@ -94,8 +94,15 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   phones too. `removeBook` also marks its teachers as deleted, or the book would be fetched again (`missing`). On another phone the book
   itself stays, without notes. A note written there meanwhile brings the teacher and the book back (`bringBack`). A single note keeps its words when it is deleted, for "Undo"; the server drops them after 30 days.
 - **Help** (`app/help/`) is all in `src/study/help.ts`. It names buttons as the app does: change both together.
-- **Revising** goes in rounds of eight texts, from one book or all: never remembered first, then the longest ago
-  (`round` in `src/data/store.ts`). When a text was remembered is kept on this phone only; it is not backed up.
+- **Revising** follows FSRS, the Free Spaced Repetition Scheduler (`src/study/schedule.ts`, pure; only its model of memory is used,
+  from `ts-fsrs/models/fsrs-6`). One text has one schedule (table `reviews`), whichever books print it; revising one book is the same schedule, filtered.
+  - A day is every text that is due, and new ones only to fill it up to eight (`planOf`): so it stays near one round a day, with a thousand
+    noted texts too. A book with nothing for today goes on with its new texts, then ahead of time.
+  - Forgot, With effort and I knew it are "again", "hard" and "good". Only the first answer of a day counts; what was forgotten comes
+    back at the end of the round to practise. A note newer than the last answer makes its text due at once.
+  - Days are counted in the phone's own time, whole days, at most a year. FSRS-7 is left out on purpose: it brings texts back within minutes.
+  - The schedule is backed up, once a round and not at every answer. Of two phones the later answer stands. `review_log` has every answer, on this
+    phone only: from it the schedule could be fitted to the person one day.
 - **The first launch** shows `app/welcome.tsx` once, after signing in (`welcomed` in the `meta` table). The books page
   then goes on from the place last read (`last`).
 - **The phone comes first.** Books and notes are in SQLite (`src/data/store.ts`) and every screen reads from there.

@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import Animated, { FadeInRight, ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Store } from "../../src/data/store.ts";
 import { useStore } from "../../src/data/use.tsx";
 import { historyOf, rowsOf, targetOf, type Note, type Row } from "../../src/study/model.ts";
-import { AWAY, count, nounOf, plainTitle, verseName } from "../../src/study/names.ts";
+import { AWAY, count, inDays, nounOf, onDay, plainTitle, verseName } from "../../src/study/names.ts";
+import { after, ANSWERS, dayOf, type Answer, type Memory } from "../../src/study/schedule.ts";
 import { Loading } from "../../src/ui/loading.tsx";
 import { NoteLine } from "../../src/ui/note-line.tsx";
 import { NoteMeta } from "../../src/ui/note-meta.tsx";
@@ -14,7 +15,7 @@ import { Button, Icon, IconButton, Panel, PointStar, Rise, Rubric, Star, T } fro
 import { LightBar, Screen } from "../../src/ui/screen.tsx";
 import { color, script } from "../../src/ui/theme.ts";
 
-interface Card { bookId: number; row: Row; notes: Note[]; book: string; /** Of all books, for notes from another one */ names: Map<number, string> }
+interface Card { bookId: number; row: Row; notes: Note[]; memory: Memory | null; practice: boolean; book: string; /** Of all books, for notes from another one */ names: Map<number, string> }
 /** The texts of a round with their notes, as they are when it begins. */
 async function deal(store: Store, bookId: number | null): Promise<Card[]> {
   const texts = await store.round(bookId), names = await store.bookNames(), books = new Map<number, { rows: Map<string, Row>; notes: Note[]; name: string }>();
@@ -23,18 +24,26 @@ async function deal(store: Store, bookId: number | null): Promise<Card[]> {
     for (const row of rowsOf(book)) if (!rows.has(targetOf(row))) rows.set(targetOf(row), row);
     books.set(id, { rows, notes: await store.notesForBook(id), name: plainTitle(book.title, book.name) });
   }
-  return texts.map(({ target, bookId: id }) => { const b = books.get(id)!; return { bookId: id, row: b.rows.get(target)!, notes: b.notes.filter((n) => n.target === target), book: b.name, names }; });
+  return texts.map(({ target, bookId: id, memory, practice }) => { const b = books.get(id)!; return { bookId: id, memory, practice, row: b.rows.get(target)!, notes: b.notes.filter((n) => n.target === target), book: b.name, names }; });
 }
 
-/** One round: recall each text first, then compare with the notes. What was not known comes back at the end. */
+/** How things stood before an answer, for "Undo". */
+interface Step { queue: number[]; came: Map<number, Memory>; /** The text whose schedule that answer changed */ asked: number | null }
+
+/**
+ * One round: recall each text first, then compare with the notes. The first answer says when the text comes back;
+ * what was forgotten is asked again at the end of the round, and that is only practice.
+ */
 export default function Revise() {
   const { id } = useLocalSearchParams<{ id: string }>(), store = useStore(), router = useRouter(), insets = useSafeAreaInsets();
   const [cards, setCards] = useState<Card[]>(), [queue, setQueue] = useState<number[]>([]), [turn, setTurn] = useState(0), [shown, setShown] = useState(false);
+  const [came, setCame] = useState(new Map<number, Memory>()), [past, setPast] = useState<Step[]>([]);
   useEffect(() => { void deal(store, id === "all" ? null : Number(id)).then((all) => { setCards(all); setQueue([...all.keys()]); }); }, [store, id]);
+  useEffect(() => () => store.changed(), [store]); // once, at the end: every change is backed up, and that wakes the server
   const leave = () => (router.canGoBack() ? router.back() : router.replace("/revise"));
   if (!cards) return <Screen wash="plain"><Loading>Choosing your texts…</Loading></Screen>;
-  const card = cards[queue[0] ?? -1], known = cards.length - queue.length;
-  if (!card) return cards.length ? <Done known={known} onDone={leave} /> : (
+  const at = queue[0] ?? -1, card = cards[at], known = cards.length - queue.length;
+  if (!card) return cards.length ? <Done texts={cards.length} came={[...came.values()]} onDone={leave} /> : (
     <Screen wash="plain">
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 16 }}>
         <PointStar size={160} lit={0} /><T as="title">Nothing to revise yet</T><T tone={color.soft} style={{ textAlign: "center" }}>Texts you take notes on will be waiting here.</T>
@@ -42,9 +51,19 @@ export default function Revise() {
       </View>
     </Screen>
   );
-  const next = (knew: boolean) => {
-    if (knew) void store.remembered(targetOf(card.row));
-    setQueue([...queue.slice(1), ...(knew ? [] : [queue[0]!])]); setTurn(turn + 1); setShown(false);
+  const practice = card.practice || came.has(at), target = targetOf(card.row);
+  const go = (again: boolean, asked: number | null) => {
+    setPast([...past, { queue, came, asked }]); setQueue([...queue.slice(1), ...(again ? [at] : [])]); setTurn(turn + 1); setShown(false);
+  };
+  const answer = (said: Answer) => {
+    const memory = after(card.memory, said, Date.now());
+    void store.review(target, memory, said);
+    setCame(new Map(came).set(at, memory)); go(said === "forgot", at);
+  };
+  const undo = () => {
+    const last = past.at(-1)!;
+    if (last.asked !== null) { const was = cards[last.asked]!; void store.review(targetOf(was.row), was.memory, null); }
+    setQueue(last.queue); setCame(last.came); setPast(past.slice(0, -1)); setTurn(turn + 1); setShown(true);
   };
   const { row } = card, { title, lang } = row;
   const verse = row.unit && verseName(row.unit);
@@ -53,6 +72,7 @@ export default function Revise() {
     <Screen wash="plain">
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16 }}>
         <IconButton icon="close" label="Stop revising" onPress={leave} />
+        {past.length > 0 && <Button look="bare" onPress={undo}>Undo</Button>}
         <T as="small" tone={color.soft} style={{ flex: 1, textAlign: "right" }}>{progress}</T><PointStar size={48} lit={Math.round((known / cards.length) * 8)} label={progress} />
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
@@ -73,15 +93,37 @@ export default function Revise() {
           {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: -4 }} onPress={() => router.push(`/read/${card.bookId}?study=1&at=${encodeURIComponent(targetOf(row))}`)}>See it in the book</Button>}
         </Animated.View>
       </ScrollView>
-      <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 20) }}>
-        {shown ? <><Button big style={{ flex: 1 }} onPress={() => next(false)}>Ask me again</Button><Button look="main" big style={{ flex: 1 }} onPress={() => next(true)}>I knew it</Button></>
-          : <Button look="main" big style={{ flex: 1 }} onPress={() => setShown(true)}>Show my notes</Button>}
+      <View style={{ flexDirection: "row", gap: shown && !practice ? 8 : 12, paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 20) }}>
+        {shown && practice && <><Button big style={{ flex: 1 }} onPress={() => go(true, null)}>Ask me again</Button><Button look="main" big style={{ flex: 1 }} onPress={() => go(false, null)}>I know it now</Button></>}
+        {shown && !practice && <Answers memory={card.memory} onAnswer={answer} />}
+        {!shown && <Button look="main" big style={{ flex: 1 }} onPress={() => setShown(true)}>Show my notes</Button>}
       </View>
     </Screen>
   );
 }
 
-function Done({ known, onDone }: { known: number; onDone: () => void }) {
+const SAID: Record<Answer, string> = { forgot: "Forgot", effort: "With effort", knew: "I knew it" };
+/** Three answers, each with when the text comes back after it. */
+function Answers({ memory, onAnswer }: { memory: Memory | null; onAnswer: (said: Answer) => void }) {
+  const now = Date.now();
+  return ANSWERS.map((said) => {
+    const main = said === "knew", when = inDays(after(memory, said, now).dueDay - dayOf(now));
+    return (
+      <Pressable key={said} accessibilityRole="button" accessibilityLabel={`${SAID[said]}. Comes back: ${when}`} onPress={() => onAnswer(said)}
+        style={({ pressed }) => ({ flex: 1, height: 68, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: main ? color.accent : color.button, opacity: pressed ? 0.8 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] })}>
+        <T as="strong" tone={main ? color.onAccent : color.ink} numberOfLines={1} adjustsFontSizeToFit>{SAID[said]}</T><T as="small" tone={main ? color.onAccent : color.soft}>{when}</T>
+      </Pressable>
+    );
+  });
+}
+
+/** When the texts of this round come back: the soonest stands for all. */
+function backOf(came: Memory[], now: number): string {
+  if (!came.length) return "";
+  const day = Math.min(...came.map((m) => m.dueDay)), many = came.filter((m) => m.dueDay === day).length;
+  return ` ${many === 1 && came.length === 1 ? "It comes back" : many === came.length ? "They come back" : many === 1 ? "The first comes back" : `The first ${many} come back`} ${onDay(day, dayOf(now))}.`;
+}
+function Done({ texts, came, onDone }: { texts: number; came: Memory[]; onDone: () => void }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: color.accent }}>
@@ -89,7 +131,7 @@ function Done({ known, onDone }: { known: number; onDone: () => void }) {
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
         <Animated.View entering={ZoomIn.springify().damping(14)}><Star size={208} fill={color.paper}><Icon name="check" size={88} tone={color.accent} /></Star></Animated.View>
         <Rise after={250}><T as="hero" tone={color.onAccent} style={{ textAlign: "center", paddingTop: 40 }} accessibilityRole="header">Revision complete</T></Rise>
-        <Rise after={330}><T tone={color.onAccent} style={{ textAlign: "center", paddingTop: 8 }}>{`You remembered ${count(known, "text")}.\nMay Allah put barakah in your knowledge.`}</T></Rise>
+        <Rise after={330}><T tone={color.onAccent} style={{ textAlign: "center", paddingTop: 8 }}>{`You revised ${count(texts, "text")}.${backOf(came, Date.now())}\n\nMay Allah put barakah in your knowledge.`}</T></Rise>
       </View>
       <View style={{ width: "100%", maxWidth: 640, alignSelf: "center", paddingHorizontal: 24, paddingBottom: Math.max(insets.bottom, 24) }}><Button look="light" big onPress={onDone}>Done</Button></View>
     </View>

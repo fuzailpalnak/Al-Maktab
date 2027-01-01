@@ -1,4 +1,4 @@
-import type { Me, Session, SignIn, SyncAnswer, SyncNote, SyncNotebook, SyncReply, SyncRequest } from "@almaktab/contracts";
+import type { Me, Session, SignIn, SyncAnswer, SyncNote, SyncNotebook, SyncReply, SyncRequest, SyncReview } from "@almaktab/contracts";
 import type { Sql } from "./sql.ts";
 import { searchText, type Store } from "./store.ts";
 
@@ -13,6 +13,7 @@ const DAY = 86_400_000;
 const BATCH = 200, BYTES = 1_500_000; // as SYNC_BATCH and SYNC_BYTES in the contracts, which are not loaded on the phone
 /** At most, an Arabic letter being two bytes and a few signs three. */
 const bytes = (n: SyncNote) => 600 + 3 * (n.quote.length + n.heading.length + n.body.length) + 40 * (n.also?.length ?? 0);
+const REVIEW = "target, rev, updated_at AS updatedAt, stability, difficulty, last_at AS lastAt, due_day AS dueDay, reps";
 type Flags = { deleted: number; dirty: number };
 
 const notebooks = {
@@ -39,6 +40,8 @@ export class Sync {
   readonly #listeners = new Set<() => void>();
   #running: Promise<void> | null = null;
   #again = false;
+  /** The server is from before schedules were backed up: they wait here, and nobody asks it again just for them. */
+  #noReviews = false;
   state: SyncState = { opened: false, owner: null, session: null, busy: false, error: "", at: null, getting: 0 };
 
   constructor(store: Store, post: Post, vault: Vault) {
@@ -128,13 +131,13 @@ export class Sync {
   /** As if nothing here had ever been sent. */
   async #unsent(): Promise<void> {
     await this.#store.db.transaction(async (sql) => {
-      await sql.exec("UPDATE notebooks SET rev = 0, dirty = 1; UPDATE notes SET rev = 0, dirty = 1; UPDATE answers SET rev = 0, dirty = 1; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked')");
+      await sql.exec("UPDATE notebooks SET rev = 0, dirty = 1; UPDATE notes SET rev = 0, dirty = 1; UPDATE answers SET rev = 0, dirty = 1; UPDATE reviews SET rev = 0, dirty = 1; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked')");
     });
   }
   async #forget() {
     await this.#vault.write(null);
     await this.#store.db.transaction(async (sql) => {
-      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM answers; DELETE FROM links; DELETE FROM met; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked', 'last') OR key LIKE 'draft:%' OR key LIKE 'lessons:%'");
+      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM review_log; DELETE FROM answers; DELETE FROM links; DELETE FROM met; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked', 'last') OR key LIKE 'draft:%' OR key LIKE 'lessons:%'");
     });
     this.#set({ session: null, owner: null, at: null, error: "" });
     this.#store.changed();
@@ -145,7 +148,7 @@ export class Sync {
   }
   /** Whether anything here is newer than on the server, also what is not a note. */
   async unsent(): Promise<boolean> {
-    return !!(await this.#store.db.get("SELECT 1 FROM notes WHERE dirty = 1 UNION ALL SELECT 1 FROM answers WHERE dirty = 1 LIMIT 1"));
+    return !!(await this.#store.db.get(`SELECT 1 FROM notes WHERE dirty = 1 UNION ALL SELECT 1 FROM answers WHERE dirty = 1${this.#noReviews ? "" : " UNION ALL SELECT 1 FROM reviews WHERE dirty = 1"} LIMIT 1`));
   }
 
   /** How many notes there are on this phone. */
@@ -185,7 +188,8 @@ export class Sync {
       const waiting = await read(notes);
       let size = 0;
       const fitting = waiting.filter((n, i) => (size += bytes(n)) <= BYTES || i === 0);
-      const body: SyncRequest = { since, notebooks: await read(notebooks), notes: fitting, answers: (await db.all<SyncAnswer>(`SELECT a, b, rev, updated_at AS updatedAt, same FROM answers WHERE dirty = 1 ORDER BY updated_at LIMIT ${BATCH}`)).map((n) => ({ ...n, same: !!n.same, deleted: n.same === null })) };
+      const body: SyncRequest = { since, notebooks: await read(notebooks), notes: fitting, answers: (await db.all<SyncAnswer>(`SELECT a, b, rev, updated_at AS updatedAt, same FROM answers WHERE dirty = 1 ORDER BY updated_at LIMIT ${BATCH}`)).map((n) => ({ ...n, same: !!n.same, deleted: n.same === null })),
+        reviews: await db.all<SyncReview>(`SELECT ${REVIEW} FROM reviews WHERE dirty = 1 ORDER BY updated_at LIMIT ${BATCH}`) };
       const reply = await this.#post<SyncReply>("/v1/sync", body, token);
       let old = 0;
       await db.transaction(async (sql) => {
@@ -200,10 +204,12 @@ export class Sync {
           } else await take(sql, notes, n, mine ?? sent.get(n.id));
         }
         for (const n of reply.answers ?? []) await takeAnswer(sql, n, body.answers!.find((x) => x.a === n.a && x.b === n.b));
+        for (const n of reply.reviews ?? []) await takeReview(sql, n, body.reviews!.find((x) => x.target === n.target));
         await this.#store.remember("since", reply.rev, sql);
       });
-      if (reply.notebooks.length || reply.notes.length || reply.answers?.length) this.#store.changed();
-      more = reply.more || !old && (waiting.length === BATCH || fitting.length < waiting.length || body.notebooks.length === BATCH || !!reply.answers && body.answers!.length === BATCH);
+      this.#noReviews = !reply.reviews;
+      if (reply.notebooks.length || reply.notes.length || reply.answers?.length || reply.reviews?.length) this.#store.changed();
+      more = reply.more || !old && (waiting.length === BATCH || fitting.length < waiting.length || body.notebooks.length === BATCH || !!reply.answers && body.answers!.length === BATCH || !!reply.reviews && body.reviews!.length === BATCH);
     }
   }
 }
@@ -228,4 +234,12 @@ async function takeAnswer(sql: Sql, row: SyncAnswer, sent: SyncAnswer | undefine
   if (here?.dirty && here.updated_at !== sent?.updatedAt && here.updated_at >= row.updatedAt) await sql.run("UPDATE answers SET rev = ? WHERE a = ? AND b = ?", row.rev, row.a, row.b);
   else await sql.run(`INSERT INTO answers (a, b, same, updated_at, rev, dirty) VALUES (?, ?, ?, ?, ?, 0)
     ON CONFLICT (a, b) DO UPDATE SET same = excluded.same, updated_at = excluded.updated_at, rev = excluded.rev, dirty = 0`, row.a, row.b, row.deleted ? null : row.same ? 1 : 0, row.updatedAt, row.rev);
+}
+/** The same for how a text is remembered: of two phones the later answer stands. */
+async function takeReview(sql: Sql, row: SyncReview, sent: SyncReview | undefined): Promise<void> {
+  const here = await sql.get<{ dirty: number; updated_at: number }>("SELECT dirty, updated_at FROM reviews WHERE target = ?", row.target);
+  if (here?.dirty && here.updated_at !== sent?.updatedAt && here.updated_at >= row.updatedAt) await sql.run("UPDATE reviews SET rev = ? WHERE target = ?", row.rev, row.target);
+  else await sql.run(`INSERT INTO reviews (target, stability, difficulty, last_at, due_day, reps, updated_at, rev, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+    ON CONFLICT (target) DO UPDATE SET stability = excluded.stability, difficulty = excluded.difficulty, last_at = excluded.last_at, due_day = excluded.due_day, reps = excluded.reps, updated_at = excluded.updated_at, rev = excluded.rev, dirty = 0`,
+  row.target, row.stability, row.difficulty, row.lastAt, row.dueDay, row.reps, row.updatedAt, row.rev);
 }

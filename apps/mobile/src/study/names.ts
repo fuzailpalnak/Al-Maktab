@@ -50,6 +50,10 @@ export function when(at: number, now = Date.now()): string {
   const d = new Date(at), today = new Date(now), days = Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.getFullYear() === today.getFullYear() ? `${d.getDate()} ${MONTHS[d.getMonth()]}` : month(at);
 }
+/** How long until a text comes back, as closely as it matters. */
+export const inDays = (n: number) => (n <= 1 ? "Tomorrow" : n < 14 ? `${n} days` : n < 60 ? `${Math.round(n / 7)} weeks` : n < 360 ? `${Math.round(n / 30)} months` : "1 year");
+/** The same within a sentence; both days are counted from 1970. */
+export const onDay = (day: number, today: number) => (day - today <= 1 ? "tomorrow" : day - today < 7 ? `on ${DAYS[new Date(day * 864e5).getUTCDay()]}` : `in ${inDays(day - today)}`);
 /** Stands where the name of a book would, until the book has followed its notes. */
 export const AWAY = "A book not on this phone yet";
 /** Stands where a professor's name would, for someone who studies alone. */

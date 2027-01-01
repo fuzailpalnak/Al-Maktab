@@ -78,25 +78,6 @@ test("a new edition of a book keeps its notes", async () => {
   assert.equal(quoteOf(wordsOf(ummat), locate(note!, wordsOf(ummat))!), "كُلُّهُمْ فِي النَّارِ");
 });
 
-test("a round of revision: what was never remembered first, then the longest ago; one text of two books once", async () => {
-  const store = await freshStore();
-  await store.saveBook(book(5, amal, unit("p:5:a", "نص"), unit("p:5:b", "نص")));
-  await store.saveBook(book(11, ummat));
-  const x = await store.start(5, "X"), y = await store.start(11, "Y");
-  const add = (notebook: string, target: string) => store.addNote({ notebooks: [notebook], target, from: null, to: null, quote: "", heading: "h", body: "b" });
-  await add(x, "t:1"); await add(y, "t:1"); await add(x, "p:5:a"); const gone = await add(x, "p:5:b"); await add(x, "p:5:not-in-the-book");
-  const targets = async (id: number | null) => (await store.round(id)).map((r) => r.target);
-  assert.deepEqual(await targets(null), ["t:1", "p:5:a", "p:5:b"]);
-  await store.remembered("t:1"); await store.remembered("p:5:a");
-  assert.deepEqual(await targets(5), ["p:5:b", "t:1", "p:5:a"]);
-  assert.deepEqual((await store.round(11)).map((r) => r.bookId), [11]);
-  await store.remembered("t:1"); await store.setDeleted(gone, true);
-  assert.deepEqual(await targets(null), ["p:5:a", "t:1"]);
-  assert.equal((await store.round(null, 1)).length, 1);
-  const { all, books } = await store.toRevise();
-  assert.deepEqual([all, books.get(5), books.get(11)], [2, 2, 1]);
-});
-
 test("going on: the book open last, else the newest book", async () => {
   const store = await freshStore();
   assert.equal(await store.resume(), null);
@@ -153,7 +134,7 @@ test("one note under several teachers, from the first one to none left out", asy
 test("notes from before keep their teacher, two notebooks under one name are one teacher, and what was being typed is kept", async () => {
   const store = await freshStore();
   await store.saveBook(book(5, amal));
-  await store.db.exec(`DROP TABLE answers; DROP TABLE links; DROP TABLE met; DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 4;
+  await store.db.exec(`DROP TABLE review_log; DROP TABLE reviews; CREATE TABLE reviews (target TEXT PRIMARY KEY, known_at INTEGER NOT NULL) WITHOUT ROWID; DROP TABLE answers; DROP TABLE links; DROP TABLE met; DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 4;
     INSERT INTO notebooks (id, book_id, professor, started_at, updated_at) VALUES ('old', 5, 'Ustadh Bilal', 1, 1), ('new', 5, 'Ustadh Bilal', 2, 2), ('m', 5, 'Ustadha Maryam', 3, 3);
     INSERT INTO notes (id, notebook_id, book_id, target, quote, heading, body, search, created_at, updated_at) VALUES ('1', 'old', 5, 't:1', '', '', 'one', 'one', 10, 10), ('2', 'new', 5, 't:1', '', '', 'two', 'two', 20, 20);
     INSERT INTO meta (key, value) VALUES ('draft:new', '{"target":"t:1","row":"s:5:one/0","from":null,"to":null,"editing":null,"body":"half a no"}')`);
@@ -180,6 +161,7 @@ test("36,500 notes, ten a day for ten years, still open at once", async () => {
   await timed("all noted texts", () => store.notedTexts(), 400);
   await timed("a search in them", () => store.notedTexts("words 36499"), 400);
   await timed("a round of revision", () => store.round(null), 300);
+  await timed("what there is for today", () => store.toRevise(), 300);
   await timed("the shelf", () => store.shelf(), 200);
 });
 
@@ -307,7 +289,7 @@ test("a phone that had books before the notes were listed by text gets them list
   const store = await freshStore();
   await store.saveBook(book(5, amal));
   await store.addNote({ notebooks: [await store.start(5, "X")], target: "t:1", from: null, to: null, quote: "", heading: "h", body: "kept" });
-  await store.db.exec("DROP TABLE answers; DROP TABLE links; DROP TABLE met; DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; DROP TABLE texts; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 3");
+  await store.db.exec("DROP TABLE review_log; DROP TABLE reviews; CREATE TABLE reviews (target TEXT PRIMARY KEY, known_at INTEGER NOT NULL) WITHOUT ROWID; DROP TABLE answers; DROP TABLE links; DROP TABLE met; DROP TABLE parts; ALTER TABLE book_texts DROP COLUMN part; DROP TABLE texts; CREATE TABLE passages (book_id INTEGER); DROP INDEX notes_also; ALTER TABLE notes DROP COLUMN also; PRAGMA user_version = 3");
   await migrate(store.db); await store.indexOld();
   assert.deepEqual((await store.notedTexts()).map((t) => [t.name, t.text, t.books[0]!.notes]), [["Saying", wordsOf(amal).join(" "), 1]]);
   assert.equal((await store.notedTexts("ملة")).length, 1);

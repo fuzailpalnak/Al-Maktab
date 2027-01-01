@@ -33,9 +33,12 @@ export const HELP: Topic[] = [
   ] },
   { id: "rev", icon: "cards", title: "Revise", about: "Remember first, then check", items: [
     { on: "Start a round", text: "Tap Revise, at the bottom, then Start revising. With several books you can also choose one." },
+    { on: "What comes today", text: "The texts whose day has come, and new ones to fill the day up to eight. For more, tap Revise more." },
     { on: "Remember", text: "You see a text without your notes. Say to yourself what you learned, then tap Show my notes." },
-    { on: "How did it go?", text: "Tap I knew it, and the star lights up a little more. Tap Ask me again, and the text comes back at the end." },
-    { on: "Next time", text: "Texts you have not remembered yet come first, then those you saw longest ago." },
+    { on: "How did it go?", text: "Tap Forgot, With effort or I knew it. Under each you see when the text comes back. A forgotten text is also asked again at the end of the round." },
+    { on: "Next time", text: "A text comes back just before you would forget it. The better you know it, the longer that takes. After a new note on it, it comes back at once." },
+    { on: "A wrong tap?", text: "Tap Undo at the top, and answer again." },
+    { on: "The same text in two books", text: "It is asked only once. What you revise in one book is revised in the other too." },
   ] },
   { id: "book", icon: "list", title: "Books and reading", about: "Get books, text size, night page", items: [
     { on: "Get a book", text: "On My books, tap Get a book at the bottom and choose a library: that of Sheikh Abu Zaid, or Shamela. The book stays on your phone, so it opens without internet." },

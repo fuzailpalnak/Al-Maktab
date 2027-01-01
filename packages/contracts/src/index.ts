@@ -231,6 +231,13 @@ export const SyncAnswer = Type.Object({
   a: Key, b: Key, rev: Rev, deleted: Type.Boolean({ description: "Taken back: as if nothing was said" }), updatedAt: Time, same: Type.Boolean(),
 }, { description: "What a person said of two texts, a before b: that they are the same, or not" });
 export type SyncAnswer = Static<typeof SyncAnswer>;
+export const SyncReview = Type.Object({
+  target: Key, rev: Rev, updatedAt: Time,
+  stability: Type.Number({ minimum: 0, maximum: 36_500 }), difficulty: Type.Number({ minimum: 0, maximum: 10 }),
+  lastAt: Time, dueDay: Type.Integer({ minimum: 0, maximum: 1_000_000, description: "Days since 1970, where the phone is" }),
+  reps: Type.Integer({ minimum: 0, maximum: 1_000_000, description: "How often it was asked; 0 when the only answer was taken back" }),
+}, { description: "How well a text is remembered, and the day it comes back" });
+export type SyncReview = Static<typeof SyncReview>;
 
 export const SYNC_BATCH = 200;
 /** Notes of about this many bytes go in one message, each way: a host may refuse one above 4.5 MB (Vercel does). */
@@ -239,11 +246,12 @@ export const SyncRequest = Type.Object({
   since: Type.Integer({ minimum: 0, description: "The `rev` of the last reply; 0 for everything" }),
   notebooks: Type.Array(SyncNotebook, { maxItems: SYNC_BATCH }), notes: Type.Array(SyncNote, { maxItems: SYNC_BATCH }),
   answers: Type.Optional(Type.Array(SyncAnswer, { maxItems: SYNC_BATCH, description: "An older app does not send it, and gets none" })),
+  reviews: Type.Optional(Type.Array(SyncReview, { maxItems: SYNC_BATCH, description: "An older app does not send it, and gets none" })),
 }, { description: "What changed on the phone since it last synced" });
 export type SyncRequest = Static<typeof SyncRequest>;
 export const SyncReply = Type.Object({
   rev: Type.Integer({ description: "Pass as `since` next time" }), more: Type.Boolean({ description: "Ask again at once" }),
-  notebooks: Type.Array(SyncNotebook), notes: Type.Array(SyncNote), answers: Type.Optional(Type.Array(SyncAnswer)),
+  notebooks: Type.Array(SyncNotebook), notes: Type.Array(SyncNote), answers: Type.Optional(Type.Array(SyncAnswer)), reviews: Type.Optional(Type.Array(SyncReview)),
 }, { description: "Everything newer than `since`, the phone's own changes among it" });
 export type SyncReply = Static<typeof SyncReply>;
 

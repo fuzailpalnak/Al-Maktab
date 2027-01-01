@@ -3,6 +3,7 @@ import { fold } from "@almaktab/reading";
 import { Finder, versesIn, wordings, type Link, type Wording } from "../study/links.ts";
 import { isSection, kindsOf, ownText, rowsOf, targetOf, type Note, type Row, type Teacher } from "../study/model.ts";
 import { plainTitle, sameName, textName } from "../study/names.ts";
+import { GRADE, isPractice, planOf, roundOf, type Answer, type Memory, type Plan, type Standing } from "../study/schedule.ts";
 import { isShamela, SHAMELA, type Chapter, type Part } from "../study/shamela.ts";
 import type { Database, Sql, Value } from "./sql.ts";
 
@@ -26,10 +27,11 @@ export interface Same extends Link { own: boolean }
 export interface ShamelaBook extends StudyBook { chapters: Chapter[] }
 export interface PartHere extends Part { here: boolean; /** Letters it takes up */ size: number }
 /** One text to remember, and the book to show it from. */
-export interface ToRevise { target: string; bookId: number }
-
-/** Texts in one round of revision: as many as the star has points. */
-export const ROUND = 8;
+export interface ToRevise { target: string; bookId: number; memory: Memory | null; /** Answered today already: asked only to practise */ practice: boolean }
+interface Noted extends Standing { /** All that print it */ books: number[]; bookId: number }
+/** What a book has of today's texts. */
+export interface BookToday { texts: number; /** New ones that wait for another day */ fresh: number; /** The day the soonest comes back */ next: number | null }
+export interface Today { done: number; texts: number; next: Plan<Noted>["next"]; books: Map<number, BookToday> }
 
 const notebooksOf = (r: { notebook_id: string; also: string }) => [r.notebook_id, ...(r.also === "[]" ? [] : JSON.parse(r.also) as string[])];
 interface NoteRow {
@@ -513,25 +515,49 @@ export class Store {
 
   // --- revising ---
 
-  /** How many texts with notes each book has, and all of them together: books share texts. */
-  async toRevise(): Promise<{ all: number; books: Map<number, number> }> {
-    const noted = "FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 JOIN book_texts t ON t.key = n.target WHERE n.deleted = 0";
-    const all = (await this.db.get<{ n: number }>(`SELECT count(DISTINCT n.target) AS n ${noted}`))!.n;
-    const books = await this.db.all<{ id: number; n: number }>(`SELECT t.book_id AS id, count(DISTINCT n.target) AS n ${noted} GROUP BY t.book_id`);
-    return { all, books: new Map(books.map((b) => [b.id, b.n])) };
+  /** Every text with notes that stands in a book here, with what is known of how it is remembered. */
+  async #standing(): Promise<Noted[]> {
+    const rows = await this.db.all<{ target: string; oldest: number; newest: number; own: number | null; books: string; stability: number | null; difficulty: number; lastAt: number; dueDay: number; reps: number }>(`
+      SELECT n.target, min(n.created_at) AS oldest, max(n.created_at) AS newest, max(CASE WHEN n.book_id = t.book_id THEN t.book_id END) AS own, group_concat(DISTINCT t.book_id) AS books,
+             r.stability, r.difficulty, r.last_at AS lastAt, r.due_day AS dueDay, r.reps
+        FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 JOIN book_texts t ON t.key = n.target
+        LEFT JOIN reviews r ON r.target = n.target AND r.reps > 0
+       WHERE n.deleted = 0 GROUP BY n.target`);
+    return rows.map(({ target, oldest, newest, own, books, stability, difficulty, lastAt, dueDay, reps }) => {
+      const ids = books.split(",").map(Number);
+      return { target, oldest, newest, books: ids, bookId: own ?? Math.min(...ids), memory: stability === null ? null : { stability, difficulty, lastAt, dueDay, reps } };
+    });
   }
-  /** The next texts to revise, from one book or from all: never remembered first, then the longest ago. */
-  async round(bookId: number | null, size = ROUND): Promise<ToRevise[]> {
-    return this.db.all<ToRevise>(`
-      SELECT n.target AS target, coalesce(max(CASE WHEN n.book_id = t.book_id THEN t.book_id END), min(t.book_id)) AS bookId
-        FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0
-        JOIN book_texts t ON t.key = n.target ${bookId === null ? "" : "AND t.book_id = ?"}
-        LEFT JOIN reviews r ON r.target = n.target
-       WHERE n.deleted = 0 GROUP BY n.target ORDER BY coalesce(max(r.known_at), 0), min(n.created_at), n.target LIMIT ?`,
-    ...(bookId === null ? [size] : [bookId, size]));
+  /** What there is to revise today, in all and in each book. Null while no text has notes. */
+  async toRevise(): Promise<Today | null> {
+    const all = await this.#standing(), { done, texts, fresh, next } = planOf(all, this.#now());
+    if (!all.length) return null;
+    const books = new Map<number, BookToday>();
+    for (const t of all) for (const id of t.books) {
+      const b = books.get(id) ?? { texts: 0, fresh: 0, next: null };
+      if (t.memory && (b.next === null || t.memory.dueDay < b.next)) b.next = t.memory.dueDay;
+      books.set(id, b);
+    }
+    for (const t of texts) for (const id of t.books) books.get(id)!.texts++;
+    for (const t of fresh) for (const id of t.books) books.get(id)!.fresh++;
+    return { done, texts: texts.length, next, books };
   }
-  async remembered(target: string): Promise<void> {
-    await this.db.run("INSERT INTO reviews (target, known_at) VALUES (?, ?) ON CONFLICT (target) DO UPDATE SET known_at = excluded.known_at", target, this.#now());
+  /** The next round, from one book or from all. Never empty while there are notes: with nothing left for today it goes on ahead of time. */
+  async round(bookId: number | null): Promise<ToRevise[]> {
+    const now = this.#now(), plan = planOf(await this.#standing(), now), mine = (texts: Noted[]) => (bookId === null ? texts : texts.filter((t) => t.books.includes(bookId)));
+    return roundOf({ texts: mine(plan.texts), fresh: mine(plan.fresh), later: mine(plan.later) })
+      .map((t) => ({ target: t.target, bookId: bookId ?? t.bookId, memory: t.memory, practice: isPractice(t, now) }));
+  }
+  /** Keeps how a text is remembered after an answer; without an answer that is how it was before, for "Undo". The screens hear of it at the end of the round (`changed`), and so does the backup. */
+  async review(target: string, memory: Memory | null, answer: Answer | null): Promise<void> {
+    const m = memory ?? { stability: 0, difficulty: 0, lastAt: 0, dueDay: 0, reps: 0 };
+    await this.db.transaction(async (sql) => {
+      await sql.run(`INSERT INTO reviews (target, stability, difficulty, last_at, due_day, reps, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (target) DO UPDATE SET stability = excluded.stability, difficulty = excluded.difficulty, last_at = excluded.last_at, due_day = excluded.due_day, reps = excluded.reps, updated_at = excluded.updated_at, dirty = 1`,
+      target, m.stability, m.difficulty, m.lastAt, m.dueDay, m.reps, this.#now());
+      if (answer) await sql.run("INSERT INTO review_log (target, at, grade) VALUES (?, ?, ?)", target, m.lastAt, GRADE[answer]);
+      else await sql.run("DELETE FROM review_log WHERE id = (SELECT max(id) FROM review_log WHERE target = ?)", target);
+    });
   }
 
   // --- small things to remember ---

@@ -43,7 +43,7 @@ const PICTURES: Record<string, ReactNode> = {
   teach: <View style={{ gap: 12 }}><Teacher name="Ustadha Maryam" letter="M" tone="#2A5A4D" /><Teacher name="Ustadh Bilal" letter="B" tone="#5B2C54" /></View>,
   study: <View style={{ flexDirection: "row", alignItems: "center", gap: 20 }}><View style={{ ...round, width: 52 }}><Icon name="back" size={22} tone={color.ink} /></View><T as="strong">3 of 7</T><Pill main>Next</Pill></View>,
   find: <View style={{ ...round, height: 56, borderRadius: 28, alignSelf: "stretch", flexDirection: "row", justifyContent: "flex-start", gap: 12, paddingHorizontal: 20 }}><Icon name="search" /><T>friend</T></View>,
-  rev: <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10 }}><Pill>Ask me again</Pill><Pill main>I knew it</Pill></View>,
+  rev: <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10 }}><Pill>Forgot</Pill><Pill>With effort</Pill><Pill main>I knew it</Pill></View>,
   book: <View style={{ flexDirection: "row", gap: 8, paddingVertical: 28, paddingHorizontal: 24, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 20, borderBottomRightRadius: 20, overflow: "hidden" }}><Surface tones={covers[3]!} /><Fold /><Door icon="edit" /><Door icon="book" /><Door icon="bin" dark /></View>,
   safe: <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}><Star size={64} fill={color.accent}><Icon name="check" size={28} tone={color.onAccent} /></Star><T as="strong">Backed up</T></View>,
 };

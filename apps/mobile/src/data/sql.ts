@@ -142,6 +142,23 @@ const MIGRATIONS = [`
   CREATE INDEX answers_b ON answers (b);
   DELETE FROM texts;                                           -- made again: more texts are known to be hadith
   DELETE FROM meta WHERE key = 'since';                        -- asks the server for all once more: an older app passed over answers
+`, `
+  -- how well each text is remembered and when it comes back (src/study/schedule.ts); backed up like notes. due_day counts
+  -- days from 1970. reps = 0: the only answer was taken back, as if it had never been asked
+  ALTER TABLE reviews RENAME TO reviews_before;
+  CREATE TABLE reviews (
+    target TEXT PRIMARY KEY, stability REAL NOT NULL, difficulty REAL NOT NULL, last_at INTEGER NOT NULL, due_day INTEGER NOT NULL, reps INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL, rev INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 1
+  ) WITHOUT ROWID;
+  -- every answer, only on this phone: 1 forgot, 2 with effort, 3 knew it. From these the schedule could be fitted to the person one day
+  CREATE TABLE review_log (id INTEGER PRIMARY KEY, target TEXT NOT NULL, at INTEGER NOT NULL, grade INTEGER NOT NULL);
+  CREATE INDEX review_log_target ON review_log (target);
+  -- what was remembered before counts as one first "I knew it": the numbers FSRS begins with, and three days
+  INSERT INTO reviews (target, stability, difficulty, last_at, due_day, reps, updated_at)
+    SELECT target, 2.3065, 2.11810397, known_at, CAST(julianday(date(known_at / 1000, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) + 3, 1, known_at FROM reviews_before;
+  INSERT INTO review_log (target, at, grade) SELECT target, known_at, 3 FROM reviews_before;
+  DROP TABLE reviews_before;
+  DELETE FROM meta WHERE key = 'since';                        -- asks the server for all once more: an older app passed over them
 `];
 
 export async function migrate(db: Database): Promise<void> {

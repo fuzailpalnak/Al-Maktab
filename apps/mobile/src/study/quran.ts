@@ -7,7 +7,7 @@ export interface Verse { surah: number; ayah: number }
 /** Letters without alif and spaces: books differ in السموات and السماوات, يا أيها and يأيها. */
 export const bones = (text: string) => fold(text).replace(/[ا\s\d]/g, "");
 /** The same for the whole text at once. Its letters are few and known, and this is many times faster than letter by letter; a test holds the two together. */
-const bonesOfAll = (text: string) => text.replace(/[ءآأإا ]/g, "").replace(/ؤ/g, "و").replace(/[ئى]/g, "ي").replace(/ة/g, "ه");
+export const bonesOfAll = (text: string, spaces = false) => text.replace(spaces ? /[ءآأإا]/g : /[ءآأإا ]/g, "").replace(/ؤ/g, "و").replace(/[ئى]/g, "ي").replace(/ة/g, "ه");
 
 const BASMALAH = "بسم الله الرحمن الرحيم ";
 interface Index { letters: string; /** Where each verse begins in `letters` */ starts: number[]; verses: Verse[] }
@@ -29,6 +29,15 @@ function index(): Index {
   return made = { letters: parts.join(""), starts, verses };
 }
 export const allVerses = (): { verse: Verse; letters: string }[] => { const { letters, starts, verses } = index(); return verses.map((verse, i) => ({ verse, letters: letters.slice(starts[i], starts[i + 1]) })); };
+
+let texts: { verse: Verse; text: string }[] | null = null;
+/** Every verse as it is written, in order, without the basmalah before the first. */
+export const verseTexts = () => texts ??= QURAN.split("\n").flatMap((line) => {
+  const m = /^(\d+)\|(\d+)\|(.+)$/.exec(line);
+  if (!m) return [];
+  const surah = Number(m[1]), ayah = Number(m[2]), text = m[3]!;
+  return [{ verse: { surah, ayah }, text: ayah === 1 && surah > 1 && text.startsWith(BASMALAH) ? text.slice(BASMALAH.length) : text }];
+});
 
 const LEAST = 10; // letters: shorter ones are found by chance
 const MOST = 4; // places: what is said more often says nothing about which verse it is

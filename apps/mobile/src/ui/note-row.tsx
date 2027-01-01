@@ -1,21 +1,25 @@
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { useStore } from "../data/use.tsx";
 import type { Note } from "../study/model.ts";
+import { isChosen } from "../study/said.ts";
 import { NoteMeta } from "./note-meta.tsx";
+import { SaidCard, saidBy } from "./said-card.tsx";
 import { Button, IconButton, T } from "./parts.tsx";
 import { type, useColor } from "./theme.ts";
 
 /** A note as it was written. It can only be read until the pencil is pressed. */
 export function NoteRow({ note, onDeleted }: { note: Note; onDeleted: (id: string) => void }) {
-  const store = useStore(), color = useColor();
+  const store = useStore(), color = useColor(), router = useRouter(), { said } = note;
   const [draft, setDraft] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const save = () => { const body = draft?.trim(); if (!body) return; setBusy(true); void store.editNote(note.id, body).then(() => setDraft(null)).finally(() => setBusy(false)); };
+  const save = () => { const body = draft?.trim() ?? ""; if (!body && !said) return; setBusy(true); void store.editNote(note.id, body).then(() => setDraft(null)).finally(() => setBusy(false)); };
   return (
     <View style={{ paddingVertical: 8 }}>
+      {said && !note.mentionedAt && <View style={{ paddingBottom: 10 }}><SaidCard said={said} label={saidBy(said, note.teachers)} onPress={isChosen(said) ? () => router.push(`/text/${encodeURIComponent(said.key!)}`) : said.key ? undefined : () => router.push(`/choose/${note.id}`)} /></View>}
       {draft === null ? (
         <View style={{ flexDirection: "row", gap: 4 }}>
-          <T style={{ flex: 1, paddingTop: 4 }} selectable>{note.body}</T>
+          <T style={{ flex: 1, paddingTop: 4 }} selectable {...(!note.body && { tone: color.soft })}>{note.body || "Nothing written about it yet."}</T>
           <IconButton icon="edit" label="Edit note" tone={color.soft} fill="transparent" style={{ marginTop: -6, marginRight: -12, marginBottom: -10 }} onPress={() => setDraft(note.body)} />
         </View>
       ) : (

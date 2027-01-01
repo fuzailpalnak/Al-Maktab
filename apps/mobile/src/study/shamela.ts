@@ -38,6 +38,22 @@ export function readFound(json: string): Found[] {
   const items = (JSON.parse(json) as { results?: { items?: { id: string; text: string }[] } }).results?.items ?? [];
   return items.flatMap(({ id, text }) => (Number(id) > 0 && text ? [{ id: SHAMELA + Number(id), title: lineOf(text) }] : []));
 }
+/** A place in a book that has the words searched for, with what stands around them. */
+export interface Passage { book: number; page: number; title: string; author: string | null; /** Volume and printed page */ ref: string | null; text: string }
+/** What the search in all books answers. It always finds something: whether it fits has to be seen by its words (`fits` in said.ts). */
+export function readPassages(html: string): Passage[] {
+  return [...html.matchAll(/<article class="srch-result">([\s\S]*?)<\/article>/g)].flatMap(([, one]) => {
+    const at = /href="[^"]*\/book\/(\d+)\/(\d+)/.exec(one!), title = lineOf(/class="text-primaryy">([\s\S]*?)<\/span>/.exec(one!)?.[1] ?? "");
+    const text = lineOf((/class="srch-snippet-text">([\s\S]*?)<\/span>/.exec(one!)?.[1] ?? "").replace(/\s*\([\d٠-٩]{1,3}\)/g, ""));
+    if (!at || !title || !text) return [];
+    const author = lineOf(/class="text-gray">([\s\S]*?)<\/span>/.exec(one!)?.[1] ?? "").replace(/^\[|\]$/g, ""), ref = lineOf(/srch-page-ref">([\s\S]*?)<\/span>/.exec(one!)?.[1] ?? "");
+    const volume = /ج\s*(\d+)/.exec(ref)?.[1], page = /ص\s*(\d+)/.exec(ref)?.[1];
+    return [{ book: Number(at[1]), page: Number(at[2]), title, author: author || null, ref: page ? `${volume ? `vol. ${volume}, ` : ""}p. ${page}` : null, text }];
+  });
+}
+/** The paragraphs of one page, without its footnotes. */
+export const paragraphsIn = (page: Page): string[] => paragraphsOf(page).text.map((t) => tidy(t.replace(/\s*\([\d٠-٩]{1,3}\)/g, "")));
+
 /** The contents, or those inside one line of them. */
 export function readChapters(html: string): Chapter[] {
   return [...html.matchAll(/<li>((?:(?!<li>|<a )[\s\S])*)<a href="[^"]*\/book\/\d+\/(\d+)[^"]*"[^>]*>([\s\S]*?)<\/a>/g)].flatMap(([, before, page, title]) => {

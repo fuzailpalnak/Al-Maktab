@@ -219,11 +219,19 @@ export const SyncNotebook = Type.Object({
   bookId: BookId, professor: Type.String({ minLength: 1, maxLength: 200 }), startedAt: Time,
 });
 export type SyncNotebook = Static<typeof SyncNotebook>;
+/** Another text that was mentioned where the note stands. Only where it is found, never its words: `words` are those the person typed. */
+export const SyncSaid = Type.Object({
+  kind: Type.Union([Type.Literal("quran"), Type.Literal("hadith"), Type.Literal("saying")]),
+  key: Type.Unsafe<string | null>({ type: ["string", "null"], minLength: 1, maxLength: 200, description: "q:<surah>:<verses>, w:<book of Shamela>:<page>, or a text of a book. null: still to be chosen; own: only the person's words" }),
+  words: Type.String({ maxLength: 1_000 }),
+});
+export type SyncSaid = Static<typeof SyncSaid>;
 export const SyncNote = Type.Object({
   id: Id, rev: Rev, deleted: Type.Boolean(), updatedAt: Time,
   notebookId: Id, bookId: BookId, target: Type.String({ minLength: 1, maxLength: 200 }), from: Position, to: Position,
   quote: Type.String({ maxLength: 20_000 }), heading: Type.String({ maxLength: 1_000 }), body: Type.String({ maxLength: 100_000 }), createdAt: Time,
   also: Type.Optional(Type.Array(Id, { maxItems: 100, description: "Notebooks of the other teachers it was learned under. An older app does not send it: what is known stays" })),
+  said: Type.Optional(Type.Union([SyncSaid, Type.Null()], { description: "What the note is about besides its place. An older app does not send it: what is known stays" })),
 });
 export type SyncNote = Static<typeof SyncNote>;
 const Key = Type.String({ minLength: 1, maxLength: 200 });

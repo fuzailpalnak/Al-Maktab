@@ -5,10 +5,11 @@ import Animated, { FadeInRight, ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Store } from "../../src/data/store.ts";
 import { useStore } from "../../src/data/use.tsx";
-import { historyOf, rowsOf, targetOf, type Note, type Row } from "../../src/study/model.ts";
+import { historyOf, mentionsIn, rowsOf, targetOf, type Note, type Row } from "../../src/study/model.ts";
 import { AWAY, count, inDays, nounOf, onDay, plainTitle, verseName } from "../../src/study/names.ts";
 import { after, ANSWERS, dayOf, type Answer, type Memory } from "../../src/study/schedule.ts";
 import { Loading } from "../../src/ui/loading.tsx";
+import { MentionedNote, SaidCard, saidBy } from "../../src/ui/said-card.tsx";
 import { NoteLine } from "../../src/ui/note-line.tsx";
 import { NoteMeta } from "../../src/ui/note-meta.tsx";
 import { Button, Icon, IconButton, Panel, PointStar, Rise, Rubric, Star, T } from "../../src/ui/parts.tsx";
@@ -87,9 +88,10 @@ export default function Revise() {
             : historyOf(card.notes, row.words, null).flatMap((g) => g.notes.map((n, i) => ({ n, quote: i ? "" : g.quote, whole: !i && !g.quote }))).map(({ n, quote, whole }, i) => (
               <Rise key={n.id} after={Math.min(i, 5) * 70} style={{ paddingHorizontal: 4, paddingTop: 20 }}>
                 {whole && <T as="smallStrong" tone={color.accent}>{`On the whole ${nounOf(row.unit)}`}</T>}
-                <NoteLine body={n.body} quote={quote} lang={lang}><NoteMeta note={n} book={n.bookId === card.bookId ? undefined : card.names.get(n.bookId) ?? AWAY} /></NoteLine>
+                <NoteLine body={n.body} quote={quote} lang={lang} over={n.said && <SaidCard said={n.said} label={saidBy(n.said, n.teachers)} />}><NoteMeta note={n} book={n.bookId === card.bookId ? undefined : card.names.get(n.bookId) ?? AWAY} /></NoteLine>
               </Rise>
             ))}
+          {shown && mentionsIn(card.notes).map((n) => <View key={`${n.id}m`} style={{ paddingHorizontal: 4, paddingTop: 20 }}><MentionedNote note={n} book={card.names.get(n.bookId)} /></View>)}
           {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: -4 }} onPress={() => router.push(`/read/${card.bookId}?study=1&at=${encodeURIComponent(targetOf(row))}`)}>See it in the book</Button>}
         </Animated.View>
       </ScrollView>

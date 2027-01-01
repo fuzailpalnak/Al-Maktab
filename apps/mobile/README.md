@@ -36,6 +36,19 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 - **Taking a note** is the same everywhere: tap a word of a text or of a title, or slide across them, from first to last for
   all of it. Nothing on the page itself is a button for notes.
   `app/welcome.tsx`, the hint in the reader and the help pages teach this: change them together with it.
+- **A text the teacher mentions**, a verse, hadith or saying, is added from the writing bar on a screen of its own (`src/reader/add-text.tsx`): the
+  text on top, the note on it below, and one Save for both, as either can come first. It is a note like any other, at the words it was mentioned
+  at; its columns `said_…` say what it is about. `said_key` is where the text is found (`q:64:16`, `w:<book of Shamela>:<page>`, or the key of a
+  text here), NULL while it is still to be chosen (`app/choose/[id].tsx`, from Notes), `own` when only the person's words stand.
+  - The rules are in `src/study/said.ts` (pure, `test/said.test.ts`), the field and what is found in `src/ui/find-text.tsx`. Verses are found in the
+    Quran on the phone, by words in a row, also as they sound (س for ص), or by surah and number.
+  - Hadith and sayings are looked for in the books here, then in all of Shamela (`passages` in `src/data/shamela.ts`). **Shamela always answers
+    something, also to nonsense**: only what has most of the typed words close together is shown (`FITS`). Only those words are sent.
+  - What a key says is kept in the table `mentioned`, on this phone only; the backup has the key and the typed words, never the text. Another
+    phone knows the verses already and fetches the rest again (`mentioned` in `src/data/shamela.ts`).
+  - It stands in `texts` too, under book 0, so it is linked like any text: a book that prints the verse shows one line under it
+    (`src/reader/mentioned.tsx`), and Notes puts all notes on it together. There such a note has `mentionedAt`, the place it was written at.
+  - The screens say before each tap what it does. The app never says who said something: books differ, so it shows the passage and its source.
 - **Part of a text** is stored as word numbers and the words themselves. `locate` in `src/study/model.ts` finds them
   again in another book's printing.
 - **Two ways into a book**, chosen on its cover (`app/(tabs)/index.tsx`), never inside it: the pencil to take notes, the open book
@@ -115,7 +128,7 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
 - **Only people with a place are backed up** (`session.cloud`, see `apps/notes-api/README.md`); the account page tells the others that
   their notes are on this phone only. `owner` in `meta` says whose notes these are, so that another account cannot take them in.
 - **Backup** (`src/data/sync.ts`) sends what changed and takes in what is new. A note changed on two phones is kept twice;
-  teachers added on two phones are put together. Update the notes server before the app: an older one does not keep `also`, and the
+  teachers added on two phones are put together. Update the notes server before the app: an older one does not keep `also` or `said`, and the
   phone holds such notes back until it does.
 
 ## Layout

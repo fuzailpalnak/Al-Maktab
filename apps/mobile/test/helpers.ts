@@ -17,6 +17,9 @@ export async function freshStore(prefix = "id") {
   return new Store(locked, () => `${prefix}-${++n}`, () => ++clock);
 }
 
+/** Takes the tables of a phone back to before notes could be about a mentioned text. */
+export const UNSAID = "DROP TABLE mentioned; DROP INDEX notes_said; ALTER TABLE notes DROP COLUMN said_kind; ALTER TABLE notes DROP COLUMN said_key; ALTER TABLE notes DROP COLUMN said_words; ";
+
 export const unit = (key: string, ...lines: string[]): StudyUnit => ({
   key, lang: "ar", verse: null, page: 1, lines: lines.map((text) => ({ text, quiet: false })), reference: null, translations: [], footnotes: [], books: [],
 });

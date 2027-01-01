@@ -1,4 +1,4 @@
-import type { Me, Session, SignIn, SyncAnswer, SyncNote, SyncNotebook, SyncReply, SyncRequest, SyncReview } from "@almaktab/contracts";
+import type { Me, Session, SignIn, SyncAnswer, SyncNote, SyncNotebook, SyncReply, SyncRequest, SyncReview, SyncSaid } from "@almaktab/contracts";
 import type { Sql } from "./sql.ts";
 import { searchText, type Store } from "./store.ts";
 
@@ -12,7 +12,7 @@ export type SyncState = { /** False until it is known who is signed in */ opened
 const DAY = 86_400_000;
 const BATCH = 200, BYTES = 1_500_000; // as SYNC_BATCH and SYNC_BYTES in the contracts, which are not loaded on the phone
 /** At most, an Arabic letter being two bytes and a few signs three. */
-const bytes = (n: SyncNote) => 600 + 3 * (n.quote.length + n.heading.length + n.body.length) + 40 * (n.also?.length ?? 0);
+const bytes = (n: SyncNote) => 600 + 3 * (n.quote.length + n.heading.length + n.body.length) + 40 * (n.also?.length ?? 0) + 3 * (n.said?.words.length ?? 0);
 const REVIEW = "target, rev, updated_at AS updatedAt, stability, difficulty, last_at AS lastAt, due_day AS dueDay, reps";
 type Flags = { deleted: number; dirty: number };
 
@@ -24,11 +24,11 @@ const notebooks = {
   same: (a: SyncNotebook, b: SyncNotebook) => a.professor === b.professor && a.deleted === b.deleted,
 };
 const notes = {
-  table: "notes", columns: ["notebook_id", "book_id", "target", "word_from", "word_to", "quote", "heading", "body", "search", "created_at", "also"],
-  select: `SELECT id, rev, deleted, updated_at AS updatedAt, notebook_id AS notebookId, book_id AS bookId, target, word_from AS "from", word_to AS "to", quote, heading, body, created_at AS createdAt, also, dirty FROM notes`,
-  read: (r: SyncNote) => ({ ...r, also: JSON.parse(r.also as unknown as string) as string[] }),
-  values: (n: SyncNote) => [n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, searchText(n), n.createdAt, JSON.stringify(n.also ?? [])],
-  same: (a: SyncNote, b: SyncNote) => a.body === b.body && a.deleted === b.deleted && a.notebookId === b.notebookId && String(a.also) === String(b.also),
+  table: "notes", columns: ["notebook_id", "book_id", "target", "word_from", "word_to", "quote", "heading", "body", "search", "created_at", "also", "said_kind", "said_key", "said_words"],
+  select: `SELECT id, rev, deleted, updated_at AS updatedAt, notebook_id AS notebookId, book_id AS bookId, target, word_from AS "from", word_to AS "to", quote, heading, body, created_at AS createdAt, also, said_kind AS kind, said_key AS key, said_words AS words, dirty FROM notes`,
+  read: ({ kind, key, words, ...r }: SyncNote & { kind?: SyncSaid["kind"] | null; key?: string | null; words?: string | null }): SyncNote => ({ ...r, also: JSON.parse(r.also as unknown as string) as string[], said: kind ? { kind, key: key ?? null, words: words ?? "" } : null }),
+  values: (n: SyncNote) => [n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, searchText(n), n.createdAt, JSON.stringify(n.also ?? []), n.said?.kind ?? null, n.said?.key ?? null, n.said?.words ?? null],
+  same: (a: SyncNote, b: SyncNote) => a.body === b.body && a.deleted === b.deleted && a.notebookId === b.notebookId && String(a.also) === String(b.also) && JSON.stringify(a.said ?? null) === JSON.stringify(b.said ?? null),
 };
 type Kind<T> = { table: string; columns: string[]; select: string; read: (row: T) => T; values: (row: T) => (string | number | null)[]; same: (a: T, b: T) => boolean };
 
@@ -42,6 +42,8 @@ export class Sync {
   #again = false;
   /** The server is from before schedules were backed up: they wait here, and nobody asks it again just for them. */
   #noReviews = false;
+  /** The same for the texts that notes are about. */
+  #noSaid = false;
   state: SyncState = { opened: false, owner: null, session: null, busy: false, error: "", at: null, getting: 0 };
 
   constructor(store: Store, post: Post, vault: Vault) {
@@ -137,7 +139,7 @@ export class Sync {
   async #forget() {
     await this.#vault.write(null);
     await this.#store.db.transaction(async (sql) => {
-      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM review_log; DELETE FROM answers; DELETE FROM links; DELETE FROM met; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked', 'last') OR key LIKE 'draft:%' OR key LIKE 'lessons:%'");
+      await sql.exec("DELETE FROM notes; DELETE FROM notebooks; DELETE FROM reviews; DELETE FROM review_log; DELETE FROM answers; DELETE FROM links; DELETE FROM met; DELETE FROM mentioned; DELETE FROM texts WHERE book_id = 0; DELETE FROM meta WHERE key IN ('since', 'synced', 'owner', 'asked', 'last') OR key LIKE 'draft:%' OR key LIKE 'lessons:%'");
     });
     this.#set({ session: null, owner: null, at: null, error: "" });
     this.#store.changed();
@@ -148,7 +150,7 @@ export class Sync {
   }
   /** Whether anything here is newer than on the server, also what is not a note. */
   async unsent(): Promise<boolean> {
-    return !!(await this.#store.db.get(`SELECT 1 FROM notes WHERE dirty = 1 UNION ALL SELECT 1 FROM answers WHERE dirty = 1${this.#noReviews ? "" : " UNION ALL SELECT 1 FROM reviews WHERE dirty = 1"} LIMIT 1`));
+    return !!(await this.#store.db.get(`SELECT 1 FROM notes WHERE dirty = 1${this.#noSaid ? " AND said_kind IS NULL" : ""} UNION ALL SELECT 1 FROM answers WHERE dirty = 1${this.#noReviews ? "" : " UNION ALL SELECT 1 FROM reviews WHERE dirty = 1"} LIMIT 1`));
   }
 
   /** How many notes there are on this phone. */
@@ -191,17 +193,19 @@ export class Sync {
       const body: SyncRequest = { since, notebooks: await read(notebooks), notes: fitting, answers: (await db.all<SyncAnswer>(`SELECT a, b, rev, updated_at AS updatedAt, same FROM answers WHERE dirty = 1 ORDER BY updated_at LIMIT ${BATCH}`)).map((n) => ({ ...n, same: !!n.same, deleted: n.same === null })),
         reviews: await db.all<SyncReview>(`SELECT ${REVIEW} FROM reviews WHERE dirty = 1 ORDER BY updated_at LIMIT ${BATCH}`) };
       const reply = await this.#post<SyncReply>("/v1/sync", body, token);
+      this.#noSaid = false;
       let old = 0;
       await db.transaction(async (sql) => {
         for (const n of reply.notebooks) await take(sql, notebooks, n, body.notebooks.find((x) => x.id === n.id));
         const sent = new Map(body.notes.map((n) => [n.id, n]));
         for (const n of reply.notes) {
           // a server from before notes could have several teachers loses them: this phone keeps its own, to send again
-          const mine = n.also ? null : sent.get(n.id);
-          if (mine && (mine.also?.length || mine.notebookId !== n.notebookId) && mine.body === n.body && mine.deleted === n.deleted) {
+          const own = sent.get(n.id), noSaid = n.said === undefined, mine = n.also && !noSaid ? null : own;
+          if (noSaid && own?.said) this.#noSaid = true;
+          if (mine && (!n.also && (mine.also?.length || mine.notebookId !== n.notebookId) || noSaid && mine.said) && mine.body === n.body && mine.deleted === n.deleted) {
             old++;
             await sql.run("UPDATE notes SET rev = ? WHERE id = ?", n.rev, n.id);
-          } else await take(sql, notes, n, mine ?? sent.get(n.id));
+          } else await take(sql, notes, n, own);
         }
         for (const n of reply.answers ?? []) await takeAnswer(sql, n, body.answers!.find((x) => x.a === n.a && x.b === n.b));
         for (const n of reply.reviews ?? []) await takeReview(sql, n, body.reviews!.find((x) => x.target === n.target));

@@ -1,9 +1,10 @@
 import type { StudySection } from "@almaktab/contracts";
-import { isShamela, pageOfKey, partsOf, readCard, readChapters, readFound, readLast, readPage, forShamela, sectionsOf, SHAMELA, WHOLE, type Chapter, type Found, type Page, type Part } from "../study/shamela.ts";
+import { FITS, fits, pageOfPassage, passagesFor, coreOf, type Choice, type SaidKind } from "../study/said.ts";
+import { isShamela, pageOfKey, paragraphsIn, partsOf, readCard, readChapters, readFound, readLast, readPage, readPassages, forShamela, sectionsOf, SHAMELA, WHOLE, type Chapter, type Found, type Page, type Part } from "../study/shamela.ts";
 import type { ShamelaBook, Store } from "./store.ts";
 
 /** What stands at an address of shamela.ws, or null when nothing does. Fails without a connection. */
-export type Get = (path: string) => Promise<string | null>;
+export type Get = (path: string, /** Sent along as a form */ form?: [string, string][]) => Promise<string | null>;
 /** How much of a book is here while all of it is being fetched, 0 to 1; `failed` when that stopped. */
 export interface Getting { far: number; failed: boolean }
 
@@ -13,6 +14,8 @@ interface Job { run: () => Promise<void>; drop: () => void; group: Group }
 /** Requests that make sense only together: when one fails, the rest are not sent. */
 interface Group { soon: boolean; /** Before what is not `soon`, but after all that is */ next?: boolean; over: boolean }
 const turnOf = (g: Group) => (g.soon ? 2 : g.next ? 1 : 0);
+/** Shamela's number for the books of hadith themselves, among its kinds of books. */
+const HADITH = "6";
 /** So many authors in a row that do not come mean that the rest would not either. */
 const LOST = 3;
 
@@ -39,9 +42,9 @@ export class Shamela {
     for (const l of this.#listeners) l();
   }
 
-  #fetch(path: string, group: Group): Promise<string | null> {
+  #fetch(path: string, group: Group, form?: [string, string][]): Promise<string | null> {
     return new Promise((done, fail) => {
-      const job: Job = { group, drop: () => fail(new Error("Not needed any more.")), run: () => this.#get(path).then(done, (e: unknown) => { group.over = true; fail(e as Error); }) };
+      const job: Job = { group, drop: () => fail(new Error("Not needed any more.")), run: () => this.#get(path, form).then(done, (e: unknown) => { group.over = true; fail(e as Error); }) };
       // what someone waits for goes before what is fetched behind their back
       const at = this.#waiting.findIndex((j) => turnOf(j.group) < turnOf(group));
       if (at < 0) this.#waiting.push(job); else this.#waiting.splice(at, 0, job);
@@ -80,6 +83,26 @@ export class Shamela {
       if (live) tell(id, author);
     })());
     return () => { live = false; stop(); };
+  }
+
+  /**
+   * A hadith or saying by a few of its words, in all books there. Hadith are looked for in the books of hadith first. Only these words are
+   * sent. `stop` is called by who asked when they no longer want to know.
+   */
+  passages(typed: string, kind: SaidKind): { found: Promise<Choice[]>; stop: () => void } {
+    const group: Group = { soon: true, over: false }, term = forShamela(typed);
+    const ask = async (...form: [string, string][]) => passagesFor(typed, readPassages(await this.#fetch("/ajax/search", group, [["term", term], ...form]) ?? ""));
+    return { found: (async () => { const first = kind === "hadith" ? await ask(["aqsam[]", HADITH]) : []; return first.length ? first : ask(); })(), stop: () => { group.over = true; } };
+  }
+  /** What stands at the places that notes from another phone are about. */
+  async mentioned(): Promise<void> {
+    for (const { key, kind, words } of await this.#store.unknown()) {
+      const at = pageOfPassage(key), group: Group = { soon: false, over: false };
+      if (!at) continue;
+      const card = readCard(await this.#fetch(`/book/${at.book}`, group) ?? ""), json = await this.#fetch(`/ajax/pageContent/${at.book}/${at.page}`, group);
+      const best = json ? paragraphsIn(readPage(json)).map((text) => ({ text, how: fits(words, text) })).sort((a, b) => b.how - a.how)[0] : undefined;
+      if (card && best && best.how >= FITS) await this.#store.found(kind, { key, name: card.title, author: card.author, ref: null, text: coreOf(best.text, words) });
+    }
   }
 
   /** Puts a book on the phone: all of a short one, and of a long one its contents. `title` as the search gave it. */

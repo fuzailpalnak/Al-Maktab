@@ -496,3 +496,56 @@ test("schedules wait for a server that does not know them, without asking it ove
   const b = await phone(); await b.sync.signIn(await proofOf(who));
   assert.deepEqual([(await schedule(b)).length, await bodies(b)], [210, ["still backed up"]]);
 });
+
+const SAID = { kind: "hadith" as const, key: null, words: "الدين يسر" };
+const saidOn = async (p: Awaited<ReturnType<typeof phone>>) => (await p.store.notesForBook(5)).map((n) => n.said && [n.said.kind, n.said.key, n.said.words]);
+const writeSaid = async (p: Awaited<ReturnType<typeof phone>>, body: string, said: { kind: "quran" | "hadith" | "saying"; key: string | null; words: string }) =>
+  p.store.addNote({ notebooks: [await p.store.start(5, "X")], target: "t:1", from: 0, to: 0, quote: "نص", heading: "h", body, said });
+
+test("the text a note is about reaches the other phone, without its words, and can be chosen there", async () => {
+  const who = person(), a = await phone(), b = await phone();
+  const id = await writeSaid(a, "ease", SAID);
+  await a.sync.signIn(await proofOf(who)); await b.sync.signIn(await proofOf(who));
+  assert.deepEqual([await saidOn(b), (await b.store.toChoose()).length], [[["hadith", null, "الدين يسر"]], 1]);
+  await b.store.editNote(id, "ease", { ...SAID, key: "w:735:81" }, { key: "w:735:81", name: "صحيح البخاري", author: null, ref: null, text: "SECRET TEXT", around: "" });
+  await b.sync.run(); await a.sync.run();
+  assert.deepEqual([await saidOn(a), (await a.store.toChoose()).length], [[["hadith", "w:735:81", "الدين يسر"]], 0]);
+  assert.deepEqual((await a.store.unknown()).map((u) => ({ ...u })), [{ key: "w:735:81", kind: "hadith", words: "الدين يسر" }], "its text has to be fetched there");
+  await writeSaid(a, "taqwa", { kind: "quran", key: "q:64:16", words: "64:16" });
+  await a.sync.run(); await b.sync.run(); await b.store.link();
+  assert.equal((await b.store.notesMentioning("q:64:16"))[0]!.said!.text!.name, "At-Taghabun 16", "a verse is in the app already");
+  const db = new pg.Client({ connectionString: url.href }); await db.connect();
+  assert.equal((await db.query("SELECT 1 FROM notes n WHERE n::text LIKE '%SECRET%'")).rowCount, 0, "no text of a book on the server");
+  await db.end();
+});
+
+test("chosen on one phone while the other one only changed teachers: the choice stays", async () => {
+  const who = person(), a = await phone(), b = await phone(), id = await writeSaid(a, "ease", SAID);
+  await a.sync.signIn(await proofOf(who)); await b.sync.signIn(await proofOf(who));
+  await a.store.setNotebooks(id, [await a.store.start(5, "Y")]);
+  await b.store.editNote(id, "ease", { ...SAID, key: "w:735:81" });
+  await a.sync.run(); await b.sync.run(); await a.sync.run(); await b.sync.run();
+  for (const p of [a, b]) assert.deepEqual(await saidOn(p), [["hadith", "w:735:81", "الدين يسر"]]);
+});
+
+test("an older app, and an older server, take no mentioned text away", async () => {
+  let old = true;
+  const before: Post = async (path, body, token) => {
+    const sent = structuredClone(body) as { notes?: { said?: unknown }[] };
+    if (old) for (const n of sent.notes ?? []) delete n.said;
+    const reply = await post<SyncReply>(path, sent, token);
+    if (old) for (const n of reply.notes ?? []) delete n.said;
+    return reply as never;
+  };
+  const who = person(), a = await phone(before), b = await phone();
+  const id = await writeSaid(a, "ease", SAID);
+  await a.sync.signIn(await proofOf(who));
+  assert.deepEqual([await saidOn(a), await a.sync.waiting(), await a.sync.unsent()], [[["hadith", null, "الدين يسر"]], 1, false], "held back, and not asked about over and over");
+  old = false;
+  await a.sync.run(); await b.sync.signIn(await proofOf(who));
+  assert.deepEqual([await a.sync.waiting(), await saidOn(b)], [0, [["hadith", null, "الدين يسر"]]]);
+  old = true; // this phone goes back to an app that knows nothing of it, and changes the note
+  await a.store.editNote(id, "ease and more"); await a.sync.run();
+  await b.sync.run();
+  assert.deepEqual([await bodies(b), await saidOn(b)], [["ease and more"], [["hadith", null, "الدين يسر"]]]);
+});

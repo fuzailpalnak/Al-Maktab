@@ -68,5 +68,6 @@ async function fetchMissing(store: Store, sync: Sync, shamela: Shamela): Promise
         if (isShamela(id)) await shamela.restore(id); else if (!offline) await store.saveBook(await studyBook(id));
       } catch { offline ||= !isShamela(id); /* tried again at the next backup */ }
     }
+    await shamela.mentioned().catch(() => undefined); // tried again at the next backup
   } finally { sync.getting(0); }
 }

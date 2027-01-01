@@ -7,7 +7,7 @@ import Animated, { FadeInDown, useAnimatedStyle, useDerivedValue, useSharedValue
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Last } from "../data/store.ts";
 import { useStore, useStored } from "../data/use.tsx";
-import { breaksOf, byTarget, marksOf, stopsOf, targetOf, type Note, type Row } from "../study/model.ts";
+import { breaksOf, byTarget, marksOf, mentionsIn, stopsOf, targetOf, type Note, type Row } from "../study/model.ts";
 import { AWAY, count, plainTitle } from "../study/names.ts";
 import { Button, Fade, IconButton, T } from "../ui/parts.tsx";
 import { booksOf, FromBook, ReadNotes } from "../ui/read-notes.tsx";
@@ -76,7 +76,7 @@ function Far({ far }: { far: number }) {
 
 interface StudyRowProps { row: Row; index: number; above: Row | undefined; notes: Note[]; now: boolean; bookId: number; names: Map<number, string> | undefined; page: Page; onOpen: (index: number) => void; onReveal: (y: number, height: number) => void }
 function StudyRow({ row, index, above, notes, now, bookId, names, page, onOpen, onReveal }: StudyRowProps) {
-  const color = useColor(), [own, others] = useMemo(() => [notes.filter((n) => n.bookId === bookId), notes.filter((n) => n.bookId !== bookId)], [notes, bookId]);
+  const color = useColor(), [own, others, mentions] = useMemo(() => [notes.filter((n) => n.bookId === bookId && !n.mentionedAt), notes.filter((n) => n.bookId !== bookId && !n.mentionedAt), mentionsIn(notes)], [notes, bookId]);
   const look = useMemo<Look>(() => ({ noted: marksOf(notes, row.words).words, breaks: breaksOf(notes, row.words), whole: false, lit: null, now, studying: true }), [notes, row, now]);
   const noted = notes.length > 0, tap = useCallback(() => { if (noted && !now) onOpen(index); }, [noted, now, onOpen, index]);
   return (
@@ -91,6 +91,7 @@ function StudyRow({ row, index, above, notes, now, bookId, names, page, onOpen, 
               <View style={{ marginTop: -8 }}><ReadNotes notes={others.filter((n) => n.bookId === id)} row={row} /></View>
             </View>
           ))}
+          {mentions.length > 0 && <View style={{ ...(mentions.length < notes.length && { marginTop: 16, borderTopWidth: 1, borderTopColor: color.line }) }}><ReadNotes notes={mentions} row={row} names={names} /></View>}
         </Animated.View>
       )}
     </RowView>

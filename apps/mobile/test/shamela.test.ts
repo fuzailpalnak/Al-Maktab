@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Shamela, type Get } from "../src/data/shamela.ts";
 import { rowsOf, shownRows, wordsOf } from "../src/study/model.ts";
 import { forShamela, pageOfKey, partsOf, readCard, readChapters, readFound, sectionsOf, SHAMELA, type Page } from "../src/study/shamela.ts";
-import { freshStore } from "./helpers.ts";
+import { book, freshStore, unit } from "./helpers.ts";
 
 const p = (text: string, n = 1) => `<p><span class="anchor" id="np1_${n}"></span>${text}<a href="#np1_${n}" class="btn_tag" aria-label="نسخ"><span class="fa fa-copy"></span></a></p>`;
 const BOOK = SHAMELA + 7;
@@ -177,4 +177,28 @@ test("authors are not asked for any more when the search changed, nor without a 
   down = true; asked.length = 0;
   await new Promise<void>((done) => { let n = 0; shamela.authors(ids, (_, a) => { assert.equal(a, null); if (++n === ids.length) done(); }); });
   assert.ok(asked.length < 10, "gives up soon");
+});
+
+const hit = (at: string, title: string, text: string) => `<article class="srch-result"><a href="https://shamela.ws/book/${at}"><span class="text-primaryy">${title}</span> <span class="text-gray">[المؤلف]</span></a><span class="srch-page-ref">(ص 3)</span><span class="srch-snippet-text">${text}</span></article>`;
+test("a hadith is asked for in the books of hadith first, with its words and nothing else; a saying in all books", async () => {
+  const asked: [string, string][][] = [];
+  let hadithBooks = hit("735/81", "صحيح البخاري", "«إن الدين يسر»");
+  const shamela = new Shamela(await freshStore(), async (path, form) => { assert.equal(path, "/ajax/search"); asked.push(form!); return form!.length > 1 ? hadithBooks : hit("9/2", "كتاب آخر", "قيل: الدين يسر"); });
+  assert.deepEqual((await shamela.passages("الدّین یسر", "hadith").found).map((c) => c.key), ["w:735:81"]);
+  assert.deepEqual(asked, [[["term", "الدين يسر"], ["aqsam[]", "6"]]], "as Shamela writes its letters");
+  hadithBooks = hit("735/99", "صحيح البخاري", "شيء آخر لا صلة له");
+  assert.deepEqual((await shamela.passages("الدين يسر", "hadith").found).map((c) => c.key), ["w:9:2"], "what does not fit counts as nothing");
+  asked.length = 0;
+  await shamela.passages("الدين يسر", "saying").found;
+  assert.deepEqual(asked, [[["term", "الدين يسر"]]]);
+});
+
+test("on a new phone a mentioned passage is fetched again from its page", async () => {
+  const store = await freshStore(), get: Get = async (path) => (path === "/book/735" ? `<h1>كتاب صحيح البخاري</h1><p class="page-sub"><a href="/author/1">البخاري</a></p>` : path === "/ajax/pageContent/735/81" ? JSON.stringify({ pageId: 81, title: "باب", nass: p("حديث آخر.") + p("قال: «إن الدين يسر، ولن يشاد الدين أحد إلا غلبه» (١)", 2) }) : null);
+  await store.saveBook(book(5, unit("t:1", "نص")));
+  await store.addNote({ notebooks: [await store.start(5, "X")], target: "t:1", from: null, to: null, quote: "", heading: "h", body: "b", said: { kind: "hadith", key: "w:735:81", words: "الدين يسر" } });
+  await new Shamela(store, get).mentioned();
+  const { text } = (await store.notesIn(5))[0]!.said!;
+  assert.deepEqual([text!.name, text!.author, text!.text], ["صحيح البخاري", "البخاري", "إن الدين يسر، ولن يشاد الدين أحد إلا غلبه"]);
+  assert.deepEqual(await store.unknown(), []);
 });

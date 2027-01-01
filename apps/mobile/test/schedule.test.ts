@@ -5,7 +5,7 @@ import { migrate } from "../src/data/sql.ts";
 import { Store } from "../src/data/store.ts";
 import { inDays, onDay } from "../src/study/names.ts";
 import { after, ANSWERS, dayOf, isPractice, planOf, roundOf, type Answer, type Memory, type Standing } from "../src/study/schedule.ts";
-import { book, freshStore, unit } from "./helpers.ts";
+import { book, freshStore, unit, UNSAID } from "./helpers.ts";
 
 const start = new Date(2027, 0, 1, 9).getTime(), today = dayOf(start), on = (days: number, hour = 9) => new Date(2027, 0, 1 + days, hour).getTime();
 const waits = (m: Memory | null, now: number) => ANSWERS.map((a) => after(m, a, now).dueDay - dayOf(now));
@@ -119,8 +119,8 @@ test("what was remembered before there was a schedule counts as known once", asy
   const { store, x, note } = await shelf();
   await note(x, "t:1"); await note(x, "p:5:a");
   const last = on(-2), { user_version: version } = (await store.db.get<{ user_version: number }>("PRAGMA user_version"))!;
-  await store.db.exec(`DROP TABLE reviews; DROP TABLE review_log; CREATE TABLE reviews (target TEXT PRIMARY KEY, known_at INTEGER NOT NULL) WITHOUT ROWID;
-    INSERT INTO reviews VALUES ('p:5:a', ${last}); INSERT INTO meta (key, value) VALUES ('since', '7'); PRAGMA user_version = ${version - 1}`);
+  await store.db.exec(`${UNSAID}DROP TABLE reviews; DROP TABLE review_log; CREATE TABLE reviews (target TEXT PRIMARY KEY, known_at INTEGER NOT NULL) WITHOUT ROWID;
+    INSERT INTO reviews VALUES ('p:5:a', ${last}); INSERT INTO meta (key, value) VALUES ('since', '7'); PRAGMA user_version = ${version - 2}`);
   await migrate(store.db);
   const memory = (await store.round(5)).find((r) => r.target === "p:5:a")!.memory ?? (await store.db.get<Memory>("SELECT stability, difficulty, last_at AS lastAt, due_day AS dueDay, reps FROM reviews"))!;
   assert.deepEqual({ ...memory }, after(null, "knew", last), "exactly what the scheduler says");

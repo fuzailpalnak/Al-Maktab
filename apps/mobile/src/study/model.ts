@@ -2,6 +2,7 @@
 import type { StudyBook, StudySection, StudyUnit } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
 import { nearly } from "./links.ts";
+import type { Said } from "./said.ts";
 import { sectionTitle, titleOf } from "./names.ts";
 
 /** Someone a book is studied under. */
@@ -26,7 +27,13 @@ export interface Note {
   createdAt: number;
   /** The names on those notebooks, each once. */
   teachers: string[];
+  /** The verse, hadith or saying this note is about, which a teacher mentioned at its place in the book. */
+  said: SaidHere | null;
+  /** Set when it stands here only because its text was mentioned: where it was written. `target` is then the mentioned text. */
+  mentionedAt?: { target: string; heading: string; quote: string };
 }
+/** With what this phone knows of it: null until it was found again on a new phone, or when it is still to be chosen. */
+export interface SaidHere extends Said { text: { name: string; author: string | null; ref: string | null; text: string } | null }
 
 export interface Range { from: number; to: number }
 
@@ -73,9 +80,12 @@ export function kindsOf(unit: Pick<StudyUnit, "verse" | "lines">): Kind[] {
 }
 
 export interface Marks { /** There is a note on the whole text */ whole: boolean; words: boolean[] }
+/** Without those of other places that only mention this text: they mark no words. */
+const onIt = (notes: Note[]) => (notes.some((n) => n.mentionedAt) ? notes.filter((n) => !n.mentionedAt) : notes);
+export const mentionsIn = (notes: Note[]) => notes.filter((n) => n.mentionedAt);
 export function marksOf(notes: Note[], words: string[]): Marks {
   const marks: Marks = { whole: false, words: words.map(() => false) };
-  for (const n of notes) {
+  for (const n of onIt(notes)) {
     const at = locate(n, words);
     if (at) marks.words.fill(true, at.from, at.to + 1); else marks.whole = true;
   }
@@ -84,7 +94,7 @@ export function marksOf(notes: Note[], words: string[]): Marks {
 
 /** Where other notes begin or end than on the word before: two noted words side by side are not one phrase. */
 export function breaksOf(notes: Note[], words: string[]): boolean[] {
-  const places = notes.map((n) => locate(n, words)).filter((r) => r !== null);
+  const places = onIt(notes).map((n) => locate(n, words)).filter((r) => r !== null);
   return words.map((_, i) => places.some((r) => r.from === i || r.to === i - 1));
 }
 
@@ -104,7 +114,7 @@ export interface NoteGroup { /** Empty when the notes are on the whole text */ q
 /** Everything ever noted on one text, notes on the same words together: first the word that was tapped, then the whole text, then in reading order. */
 export function historyOf(notes: Note[], words: string[], tapped: number | null): NoteGroup[] {
   const groups = new Map<string, NoteGroup & { rank: number }>();
-  for (const note of [...notes].sort((a, b) => a.createdAt - b.createdAt)) {
+  for (const note of onIt([...notes]).sort((a, b) => a.createdAt - b.createdAt)) {
     const at = locate(note, words);
     // words this printing does not have are still shown, under their own quote
     const key = at ? `${at.from}-${at.to}` : note.from === null ? "" : note.quote;

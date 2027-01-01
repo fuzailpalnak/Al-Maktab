@@ -37,11 +37,11 @@ export const studyBook = (id: number) => request<StudyBook>(`${LIBRARY}/v1/books
 /** Shamela lets no other website read it: in a browser, only used for trying the app out, metro.config.cjs passes requests on. */
 const SHAMELA = Platform.OS === "web" ? "/shamela" : "https://shamela.ws";
 /** Tried once more after a moment: among hundreds of pages one gets lost now and then. */
-export const fromShamela: Get = async (path) => {
+export const fromShamela: Get = async (path, form) => {
   for (let tries = 2; ; tries--) {
     let reply: Response | null = null;
     try {
-      reply = await fetch(`${SHAMELA}${path}`, { signal: AbortSignal.timeout?.(20_000) });
+      reply = await fetch(`${SHAMELA}${path}`, { signal: AbortSignal.timeout?.(20_000), ...(form && { method: "POST", body: form.map((f) => f.map(encodeURIComponent).join("=")).join("&"), headers: { "content-type": "application/x-www-form-urlencoded; charset=UTF-8", "x-requested-with": "XMLHttpRequest" } }) });
       if (reply.ok) return await reply.text();
     } catch { /* no connection, or it broke off */ }
     if (reply?.status === 404) return null;

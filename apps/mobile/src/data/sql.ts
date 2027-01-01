@@ -159,6 +159,16 @@ const MIGRATIONS = [`
   INSERT INTO review_log (target, at, grade) SELECT target, known_at, 3 FROM reviews_before;
   DROP TABLE reviews_before;
   DELETE FROM meta WHERE key = 'since';                        -- asks the server for all once more: an older app passed over them
+`, `
+  -- a note can be about a verse, hadith or saying that was mentioned at its place in the book (src/study/said.ts). All NULL for the others.
+  -- said_key NULL: still to be chosen; 'own': only the words that were typed
+  ALTER TABLE notes ADD COLUMN said_kind TEXT;
+  ALTER TABLE notes ADD COLUMN said_key TEXT;
+  ALTER TABLE notes ADD COLUMN said_words TEXT;
+  CREATE INDEX notes_said ON notes (said_key) WHERE said_kind IS NOT NULL;
+  -- what stands at these keys; only on this phone, and found again on another. Listed in texts too, under book 0, so that it is linked like any text
+  CREATE TABLE mentioned (key TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, author TEXT, ref TEXT, text TEXT NOT NULL) WITHOUT ROWID;
+  DELETE FROM meta WHERE key = 'since';                        -- asks the server for all once more: an older app passed over them
 `];
 
 export async function migrate(db: Database): Promise<void> {

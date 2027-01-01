@@ -7,12 +7,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Store } from "../../src/data/store.ts";
 import { useStore, useStored } from "../../src/data/use.tsx";
 import { breaksOf, historyOf, isSection, kindsOf, locate, marksOf, notesAt, type Note, type Row } from "../../src/study/model.ts";
+import { fromShamela, verseOfKey } from "../../src/study/said.ts";
 import { AWAY, count, textName } from "../../src/study/names.ts";
 import { LinkText } from "../../src/ui/link-text.tsx";
 import { Loading } from "../../src/ui/loading.tsx";
 import { NoteRow, Undo } from "../../src/ui/note-row.tsx";
 import { Button, Header, Icon, Slip, T } from "../../src/ui/parts.tsx";
 import { booksOf } from "../../src/ui/read-notes.tsx";
+import { MentionedNote, Source } from "../../src/ui/said-card.tsx";
 import { SameText } from "../../src/ui/same-text.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
 import { color, nightPage, PAGE, script, type Page } from "../../src/ui/theme.ts";
@@ -21,18 +23,18 @@ import { UnitText, Words, type Line, type Look } from "../../src/ui/unit-text.ts
 const NO_WORDS: string[] = [];
 
 /** A text as one book prints it, with the notes on it. */
-interface Part { target: string; row: Row | null; notes: Note[]; /** A person put it with the one this page is about */ own: boolean }
+interface Part { target: string; row: Row | null; notes: Note[]; /** Written elsewhere, where this text was mentioned */ mentions: Note[]; /** A person put it with the one this page is about */ own: boolean }
 interface Found { parts: Part[]; /** One that may be the same, and waits for an answer */ question: Part | null; page: Page; names: Map<number, string> }
 /** `rows` are the texts found before: opening their books again after every change would take long. */
 async function find(s: Store, key: string, rows: Map<string, Row | null>): Promise<Found> {
   const part = async (target: string, own: boolean): Promise<Part> => {
     if (!rows.get(target)) rows.set(target, await s.textOf(target));
-    return { target, own, row: rows.get(target)!, notes: await s.notesOn(target) };
+    return { target, own, row: rows.get(target)!, notes: await s.notesOn(target), mentions: await s.notesMentioning(target) };
   };
   const links = await s.linkedNotes(key), parts = [await part(key, false)];
   for (const l of links) if (l.verdict === "same") parts.push(await part(l.key, l.own));
   let question: Part | null = null;
-  if (parts[0]!.notes.length) for (const l of links) if (l.verdict === "ask" && !question) { const p = await part(l.key, false); if (p.row) question = p; }
+  if (parts[0]!.notes.length + parts[0]!.mentions.length) for (const l of links) if (l.verdict === "ask" && !question) { const p = await part(l.key, false); if (p.row) question = p; }
   return { parts, question, page: { ...PAGE, ...(await s.recall<Partial<Page>>("page")) }, names: await s.bookNames() };
 }
 
@@ -47,7 +49,7 @@ export default function TextPage() {
 interface Told { other: string; same: boolean; text: string; /** The answer there was before */ before: boolean | null }
 
 function About({ target, parts, question, page, names }: { target: string } & Found) {
-  const store = useStore(), insets = useSafeAreaInsets(), unit = parts[0]!.row?.unit ?? null;
+  const store = useStore(), insets = useSafeAreaInsets(), unit = parts[0]!.row?.unit ?? null, called = { quran: "Verse", hadith: "Hadith", saying: "Saying" }[parts[0]!.mentions[0]?.said?.kind ?? "saying"];
   const [deleted, setDeleted] = useState<string | null>(null), [told, setTold] = useState<Told | null>(null), [picking, setPicking] = useState(false);
   useEffect(() => { if (!deleted) return; const t = setTimeout(() => setDeleted(null), 7000); return () => clearTimeout(t); }, [deleted]);
   useEffect(() => { if (!told) return; const t = setTimeout(() => setTold(null), 7000); return () => clearTimeout(t); }, [told]);
@@ -63,14 +65,14 @@ function About({ target, parts, question, page, names }: { target: string } & Fo
   const asked = question && done?.other !== question.target ? question : null;
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-      <Header title={unit ? textName(unit, kindsOf(unit)) : isSection(target) ? "Title" : "Text"} />
+      <Header title={fromShamela(target) ? called : unit ? textName(unit, kindsOf(unit)) : isSection(target) ? "Title" : "Text"} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: Math.max(insets.bottom, 16) + 88 }}>
         {parts.filter((p) => !(done && !done.same && done.other === p.target)).map((p, i) => (
           <OneText key={p.target} {...p} page={page} names={names} first={!i} onDeleted={onDeleted} onUnlink={() => void answer(p.target, false, "Unlinked. Each text has its own notes again.")} />
         ))}
-        {asked && parts[0]!.row && <SameText key={asked.target} row={asked.row!} than={parts[0]!.row.words} book={names.get(booksOf(asked.notes)[0] ?? 0) ?? AWAY}
+        {asked && parts[0]!.row && <SameText key={asked.target} row={asked.row!} than={parts[0]!.row.words} book={names.get(booksOf([...asked.notes, ...asked.mentions])[0] ?? 0) ?? AWAY}
           onAnswer={(same) => void answer(asked.target, same, same ? "Linked. Their notes stand together now." : "Kept apart. You will not be asked again.")} />}
-        {parts[0]!.notes.length > 0 && <Button look="bare" icon="link" style={{ alignSelf: "flex-start", height: 56, marginTop: 8, paddingHorizontal: 0 }} onPress={() => setPicking(true)}>Link another text</Button>}
+        {parts[0]!.notes.length + parts[0]!.mentions.length > 0 && <Button look="bare" icon="link" style={{ alignSelf: "flex-start", height: 56, marginTop: 8, paddingHorizontal: 0 }} onPress={() => setPicking(true)}>Link another text</Button>}
       </ScrollView>
       {told && (
         <Animated.View key={`${told.other}${told.same}`} entering={FadeInDown.duration(240)} accessibilityLiveRegion="polite" style={{ position: "absolute", left: 20, right: 20, bottom: Math.max(insets.bottom, 16) + 8, flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 6, paddingLeft: 20, paddingRight: 8, borderRadius: 28, backgroundColor: color.ink }}>
@@ -85,7 +87,7 @@ function About({ target, parts, question, page, names }: { target: string } & Fo
 
 interface OneTextProps extends Part { page: Page; names: Map<number, string>; /** The one this page is about; the others are linked with it */ first: boolean; onDeleted: (id: string) => void; onUnlink: () => void }
 /** The text in its own wording, under the name of its book, and its notes. A tap on a noted word leaves only the notes on that word. */
-function OneText({ target, row: fresh, notes, own, page, names, first, onDeleted, onUnlink }: OneTextProps) {
+function OneText({ target, row: fresh, notes, mentions, own, page, names, first, onDeleted, onUnlink }: OneTextProps) {
   const router = useRouter();
   const [row] = useState(fresh), unit = row?.unit ?? null, words = row?.words ?? NO_WORDS, lang = row?.lang ?? "ar"; // stays as it is while its notes are edited
   const [word, setWord] = useState<number | null>(null), [begins] = useState(notes[0]?.heading ?? "");
@@ -104,14 +106,16 @@ function OneText({ target, row: fresh, notes, own, page, names, first, onDeleted
           <T as="smallStrong" tone={color.accent} style={{ flex: 1 }} accessibilityLiveRegion="polite">{`${count(on.length, "note")} on ${lit && lit.to > lit.from ? "these words" : "this word"}`}</T>
           <Button look="light" onPress={() => setWord(null)}>{notes.length === 1 ? "Back to the text" : `All ${count(notes.length, "note")}`}</Button>
         </Animated.View>
-      ) : !notes.length && <T tone={color.soft} style={{ paddingTop: 24 }}>There are no notes left on this text.</T>}
+       ) : !notes.length && !mentions.length && <T tone={color.soft} style={{ paddingTop: 24 }}>There are no notes left on this text.</T>}
     </View>
   );
   // the book noted in last comes first, as in the list; the text stands under the first, and the others print the same
-  const books = booksOf(notes);
+  const books = booksOf(notes), source = mentions[0]?.said?.text, again = !first && !books.length && !!verseOfKey(target); // a verse is the same everywhere: once is enough
   return (
     <View testID="text" style={{ paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: color.line }}>
-      {!books.length && text}
+      {!books.length && !again && text}
+      {!books.length && !!source && fromShamela(target) && <View style={{ paddingTop: 8, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: color.line }}>
+        <T as="smallStrong" name>{source.name}</T><Source author={source.author} ref_={source.ref} /><T as="small" tone={color.soft}>Text from Shamela</T></View>}
       {books.map((id, i) => {
         const here = shown.filter((n) => n.bookId === id);
         return (i === 0 || here.length > 0) && (
@@ -131,7 +135,12 @@ function OneText({ target, row: fresh, notes, own, page, names, first, onDeleted
           </View>
         );
       })}
-      {!first && <Button look="bare" style={{ alignSelf: "flex-end", paddingHorizontal: 0 }} label={`Unlink ${names.get(books[0] ?? 0) ?? "this text"}`} onPress={onUnlink}>Unlink</Button>}
+      {mentions.map((n) => (
+        <View key={n.id} style={{ paddingTop: 16, ...(books.length > 0 && { marginTop: 8, borderTopWidth: 1, borderTopColor: color.line }) }}>
+          <MentionedNote note={n} book={names.get(n.bookId)} onPlace={names.has(n.bookId) ? () => router.push(`/read/${n.bookId}?study=1&at=${encodeURIComponent(n.mentionedAt!.target)}`) : undefined}><NoteRow note={n} onDeleted={onDeleted} /></MentionedNote>
+        </View>
+      ))}
+      {!first && !again && <Button look="bare" style={{ alignSelf: "flex-end", paddingHorizontal: 0 }} label={`Unlink ${names.get(books[0] ?? 0) ?? source?.name ?? "this text"}`} onPress={onUnlink}>Unlink</Button>}
     </View>
   );
 }

@@ -3,6 +3,8 @@ import { memo, useEffect, useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import type { NotedText } from "../../src/data/store.ts";
 import { useStored } from "../../src/data/use.tsx";
+import type { Note } from "../../src/study/model.ts";
+import { KINDS } from "../../src/study/said.ts";
 import { AWAY, count, when } from "../../src/study/names.ts";
 import { Loading } from "../../src/ui/loading.tsx";
 import { Button, Icon, Rise, rowStyle, Slip, Star, T } from "../../src/ui/parts.tsx";
@@ -15,7 +17,7 @@ import { color, script } from "../../src/ui/theme.ts";
 export default function Notes() {
   const [typed, setTyped] = useState(""), [query, setQuery] = useState("");
   useEffect(() => { const t = setTimeout(() => setQuery(typed.trim()), 150); return () => clearTimeout(t); }, [typed]);
-  const found = useStored(async (s) => ({ query, texts: await s.notedTexts(query) }), [query]);
+  const found = useStored(async (s) => ({ query, texts: await s.notedTexts(query), open: await s.toChoose() }), [query]), router = useRouter();
   if (!found) return <Screen wash="pattern"><Loading /></Screen>;
   if (!found.texts.length && !found.query && !typed) return <NoNotes />;
   return (
@@ -23,12 +25,25 @@ export default function Notes() {
       <T as="hero" accessibilityRole="header" style={{ paddingHorizontal: 24, paddingTop: 16 }}>Notes</T>
       <View style={{ paddingTop: 16 }}><SearchField typed={typed} busy={found.query !== typed.trim()} onType={setTyped} /></View>
       <FlatList data={found.texts} keyExtractor={(t) => t.target} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 72 }}
+        ListHeaderComponent={found.open.length && !found.query ? <ToChoose notes={found.open} onOpen={() => router.push(`/choose/${found.open[0]!.id}`)} /> : undefined}
         ListEmptyComponent={<View accessibilityLiveRegion="polite" style={{ alignItems: "center", paddingTop: 56 }}>
           <T as="title" style={{ textAlign: "center" }}>No notes found</T>
           <T tone={color.soft} style={{ textAlign: "center", paddingTop: 8, maxWidth: 280 }}>Try fewer letters, or another word from your note or its text.</T>
         </View>}
         renderItem={({ item }) => <TextRow text={item} />} />
     </Screen>
+  );
+}
+
+/** Texts that were left open in a lesson. */
+function ToChoose({ notes, onOpen }: { notes: Note[]; onOpen: () => void }) {
+  const [first] = notes, one = KINDS[first!.said!.kind].one;
+  return (
+    <Pressable testID="to-choose" accessibilityRole="button" onPress={onOpen} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, marginVertical: 8, marginHorizontal: -4, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 20, backgroundColor: color.accentTint, opacity: pressed ? 0.6 : 1 })}>
+      <Icon name="edit" tone={color.accent} />
+      <View style={{ flex: 1 }}><T as="strong">{notes.length === 1 ? `A ${one} waits for your choice` : `${notes.length} texts wait for your choice`}</T><T as="small" tone={color.soft}>In the lesson you saved only your words. Choose the right text now.</T></View>
+      <Icon name="next" size={18} />
+    </Pressable>
   );
 }
 
@@ -47,7 +62,8 @@ const TextRow = memo(function TextRow({ text: t }: { text: NotedText }) {
           <View style={{ paddingTop: 1 }}><Slip book={b.bookId} /></View>
           <View style={{ flex: 1, gap: 2 }}>
             <T as="smallStrong" name>{b.name ?? AWAY}</T>
-            <T numberOfLines={2}>{b.note}</T>
+            {b.said && <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Icon name="link" size={14} /><T as="small" tone={color.soft}>The teacher mentioned it in this book</T></View>}
+            {!!b.note && <T numberOfLines={2}>{b.note}</T>}
             {b.notes > 1 && <T as="small" tone={color.soft}>{`and ${count(b.notes - 1, "more note")}`}</T>}
           </View>
         </View>

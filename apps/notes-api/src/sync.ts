@@ -4,7 +4,7 @@ import type pg from "pg";
 
 const NOTEBOOK = `id, rev, deleted, updated_at AS "updatedAt", book_id AS "bookId", professor, started_at AS "startedAt"`;
 const NOTE = `id, rev, deleted, updated_at AS "updatedAt", notebook_id AS "notebookId", book_id AS "bookId", target,
-              word_from AS "from", word_to AS "to", quote, heading, body, created_at AS "createdAt", coalesce(also, '{}') AS also`;
+              word_from AS "from", word_to AS "to", quote, heading, body, created_at AS "createdAt", coalesce(also, '{}') AS also, said`;
 
 const ANSWER = `a, b, rev, updated_at AS "updatedAt", coalesce(same, false) AS same, same IS NULL AS deleted`;
 const REVIEW = `target, rev, updated_at AS "updatedAt", stability, difficulty, last_at AS "lastAt", due_day AS "dueDay", reps`;
@@ -21,7 +21,7 @@ function copyId(note: SyncNote): string {
 }
 
 /** At most, an Arabic letter being two bytes and a few signs three. */
-const bytes = (r: SyncNotebook | SyncNote | SyncAnswer | SyncReview) => 600 + ("body" in r ? 3 * (r.quote.length + r.heading.length + r.body.length) + 40 * (r.also?.length ?? 0) : 0);
+const bytes = (r: SyncNotebook | SyncNote | SyncAnswer | SyncReview) => 600 + ("body" in r ? 3 * (r.quote.length + r.heading.length + r.body.length) + 40 * (r.also?.length ?? 0) + 3 * (r.said?.words.length ?? 0) : 0);
 
 /** Under whom both versions of a note were learned: whom two phones added are all kept. */
 const together = (old: SyncNote, n: SyncNote) => [...new Set([...(old.also ?? []), n.notebookId, ...(n.also ?? [])])].filter((id) => id !== old.notebookId);
@@ -68,23 +68,23 @@ export async function sync(db: pg.Pool, userId: number, request: SyncRequest, li
     }
 
     if (request.notes.length) {
-      await client.query("UPDATE notes SET quote = '', heading = '', body = '' WHERE user_id = $1 AND deleted AND body <> '' AND updated_at < $2", [userId, Date.now() - KEEP_DELETED]);
+      await client.query("UPDATE notes SET quote = '', heading = '', body = '', said = NULL WHERE user_id = $1 AND deleted AND (body <> '' OR said IS NOT NULL) AND updated_at < $2", [userId, Date.now() - KEEP_DELETED]);
       const size = async () => (await client.query<{ size: number }>(SIZE, [userId])).rows[0]!.size, before = await size();
       const write = (n: SyncNote) => client.query(`
-        INSERT INTO notes (user_id, id, rev, deleted, updated_at, notebook_id, book_id, target, word_from, word_to, quote, heading, body, created_at, also)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        INSERT INTO notes (user_id, id, rev, deleted, updated_at, notebook_id, book_id, target, word_from, word_to, quote, heading, body, created_at, also, said)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
         ON CONFLICT (user_id, id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, updated_at = excluded.updated_at, quote = excluded.quote, heading = excluded.heading, body = excluded.body,
-          notebook_id = excluded.notebook_id, also = excluded.also`,
-      [userId, n.id, ++rev, n.deleted, n.updatedAt, n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, n.createdAt, n.also?.length ? n.also : null]);
+          notebook_id = excluded.notebook_id, also = excluded.also, said = excluded.said`,
+      [userId, n.id, ++rev, n.deleted, n.updatedAt, n.notebookId, n.bookId, n.target, n.from, n.to, n.quote, n.heading, n.body, n.createdAt, n.also?.length ? n.also : null, n.said ? JSON.stringify(n.said) : null]);
       const known = new Map((await client.query<SyncNote>(`SELECT ${NOTE} FROM notes WHERE user_id = $1 AND id = ANY($2)`,
         [userId, request.notes.flatMap((n) => [n.id, copyId(n)])])).rows.map((r) => [r.id, r]));
       for (const sent of request.notes) {
-        const old = known.get(sent.id), n = { ...sent, also: sent.also ?? old?.also ?? [] };
+        const old = known.get(sent.id), n = { ...sent, also: sent.also ?? old?.also ?? [], said: sent.said === undefined ? old?.said ?? null : sent.said };
         const unseen = old && old.rev > n.rev; // changed elsewhere since this phone last looked
         if (unseen && n.deleted) continue;
         if (unseen && !old.deleted && old.body === n.body) {
-          const also = together(old, n);
-          if (also.length > old.also!.length) await write({ ...old, also, updatedAt: Math.max(old.updatedAt, n.updatedAt) });
+          const also = together(old, n), chosen = !old.said?.key && !!n.said?.key; // a text chosen on one phone is worth more than none
+          if (also.length > old.also!.length || chosen) await write({ ...old, also, said: chosen ? n.said! : old.said ?? null, updatedAt: Math.max(old.updatedAt, n.updatedAt) });
           continue;
         }
         if (unseen && !old.deleted) {

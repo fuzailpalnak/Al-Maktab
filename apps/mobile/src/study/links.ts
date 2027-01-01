@@ -145,7 +145,7 @@ const SURAHS = ("الفاتحة البقرة آل_عمران النساء الم
   + "المنافقون التغابن الطلاق التحريم الملك القلم الحاقة المعارج نوح الجن المزمل المدثر القيامة الإنسان المرسلات النبأ النازعات عبس التكوير الانفطار المطففين الانشقاق البروج الطارق الأعلى الغاشية الفجر البلد الشمس الليل "
   + "الضحى الشرح التين العلق القدر البينة الزلزلة العاديات القارعة التكاثر العصر الهمزة الفيل قريش الماعون الكوثر الكافرون النصر المسد الإخلاص الفلق الناس").split(" ");
 /** The same names as services/extractor (extract/citations.py) knows: also without the article, and the other names of some. */
-const SURAH = new Map<string, number>();
+export const SURAH = new Map<string, number>();
 SURAHS.forEach((name, i) => SURAH.set(fold(name.replace("_", " ")), i + 1));
 for (const [name, n] of Object.entries({ "براءة": 9, "بني اسرائيل": 17, "المؤمن": 40, "حم السجدة": 41, "القتال": 47, "الدهر": 76, "الانشراح": 94, "اللهب": 111, "تبت": 111, "التوحيد": 112 })) SURAH.set(fold(name), n);
 for (const [name, n] of [...SURAH]) if (name.startsWith("ال") && name.length > 3 && !SURAH.has(name.slice(2))) SURAH.set(name.slice(2), n);

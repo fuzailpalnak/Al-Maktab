@@ -1,7 +1,7 @@
 import type { Book, StudyBook, StudySection, Title } from "@almaktab/contracts";
 import { fold } from "@almaktab/reading";
 import { Finder, versesIn, wordings, type Link, type Wording } from "../study/links.ts";
-import { isSection, kindsOf, ownText, rowsOf, targetOf, wordsOfLine, type Note, type Row, type Teacher } from "../study/model.ts";
+import { isSection, isUntitled, kindsOf, ownText, rowsOf, targetOf, wordsOfLine, type Note, type Row, type Teacher } from "../study/model.ts";
 import { fits, FITS, OWN, verseChoice, verseOfKey, type Choice, type Said, type SaidKind } from "../study/said.ts";
 import { plainTitle, sameName, textName } from "../study/names.ts";
 import { GRADE, isPractice, planOf, roundOf, type Answer, type Memory, type Plan, type Standing } from "../study/schedule.ts";
@@ -9,7 +9,9 @@ import { isShamela, SHAMELA, type Chapter, type Part } from "../study/shamela.ts
 import type { Database, Sql, Value } from "./sql.ts";
 
 export interface ShelfBook extends Pick<Book, "id" | "title" | "name" | "author" | "edition"> { notes: number; /** Those its notes are under */ teachers: string[]; /** On the same texts, written in other books */ linked: number }
-export interface NewNote extends Pick<Note, "notebooks" | "target" | "from" | "to" | "quote" | "heading" | "body"> { /** The text it is about, which was mentioned at its place */ said?: Said | null; /** What was chosen as that text */ choice?: Choice | null }
+export interface NewNote extends Pick<Note, "notebooks" | "target" | "from" | "to" | "quote" | "heading" | "body"> { /** The text it is about, which was mentioned at its place */ said?: Said | null; /** What was chosen as that text */ choice?: Choice | null; /** The title it is written under, empty on pages without one */ section?: string }
+/** A place in a book to come back to. */
+export interface Bookmark { /** Key of the row, and of its section and its text */ row: string; section: string; target: string; page: number; /** The title it is under */ heading: string; headingLang: string; /** How the text begins; empty for a title */ text: string; lang: string }
 /** What is being written, kept so that a phone call or a closed app loses nothing. */
 export interface Draft { target: string; row: string; from: number | null; to: number | null; editing: string | null; body: string; /** The notebooks, when they are not simply those of the lesson */ who?: string[] | null }
 
@@ -39,15 +41,19 @@ interface NoteRow {
   id: string; notebook_id: string; book_id: number; target: string; word_from: number | null; word_to: number | null;
   quote: string; heading: string; body: string; created_at: number; also: string;
   said_kind: SaidKind | null; said_key: string | null; said_words: string | null; name: string | null; author: string | null; ref: string | null; text: string | null;
+  place: string | null; place_title: string | null; place_lang: string | null; sure: number;
 }
 const toNote = (r: NoteRow, names: Map<string, string>): Note => ({
   id: r.id, notebooks: notebooksOf(r), teachers: [...new Set(notebooksOf(r).flatMap((id) => names.get(id) ?? []))], bookId: r.book_id, target: r.target, from: r.word_from, to: r.word_to,
   quote: r.quote, heading: r.heading, body: r.body, createdAt: r.created_at,
   said: r.said_kind && { kind: r.said_kind, key: r.said_key, words: r.said_words ?? "", text: r.text === null ? null : { name: r.name!, author: r.author, ref: r.ref, text: r.text } },
+  place: r.place === null ? null : { key: r.place, title: r.place_title!, lang: r.place_lang!, sure: !!r.sure },
 });
 const mentioning = (n: Note, target: string): Note => ({ ...n, target, mentionedAt: { target: n.target, heading: n.heading, quote: n.quote } });
-const COLUMNS = "n.id, n.notebook_id, n.book_id, n.target, n.word_from, n.word_to, n.quote, n.heading, n.body, n.created_at, n.also, n.said_kind, n.said_key, n.said_words, m.name, m.author, m.ref, m.text";
-const WITH_SAID = "LEFT JOIN mentioned m ON m.key = n.said_key";
+const COLUMNS = "n.id, n.notebook_id, n.book_id, n.target, n.word_from, n.word_to, n.quote, n.heading, n.body, n.created_at, n.also, n.said_kind, n.said_key, n.said_words, m.name, m.author, m.ref, m.text, tp.key AS place, tp.text AS place_title, tp.lang AS place_lang, n.section IS NOT NULL AS sure";
+/** With the text it is about, and the title it was written under. */
+const WITH_SAID = `LEFT JOIN mentioned m ON m.key = n.said_key LEFT JOIN texts tx ON tx.key = n.target AND tx.book_id = n.book_id
+  LEFT JOIN texts tp ON tp.book_id = n.book_id AND tp.key = coalesce(n.section, tx.section)`;
 const NOTE = `SELECT ${COLUMNS} FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 ${WITH_SAID}`;
 const SAID = `n.said_kind IS NOT NULL AND n.said_key <> '${OWN}'`;
 const HAS_NOTES = `IN (SELECT n.target FROM notes n JOIN notebooks b ON b.id = n.notebook_id AND b.deleted = 0 WHERE n.deleted = 0
@@ -175,23 +181,23 @@ export class Store {
   }
   /** `fresh`: nothing of the book is listed any more but this. */
   async #index(sql: Sql, book: StudyBook, fresh = true): Promise<void> {
-    const texts = new Map<string, { name: string; lang: string; text: string; search: string; words: string; verses: string }>();
+    const texts = new Map<string, { name: string; lang: string; text: string; search: string; words: string; verses: string; section: string }>();
     for (const { section, unit, title, words, lang } of rowsOf(book)) {
       const key = unit?.key ?? section.key, first = texts.get(key);
       const search = fold(unit ? [...unit.lines, ...unit.translations].map((l) => l.text).join(" ") : `${title.script?.text ?? ""} ${title.roman}`);
       // a text can stand twice in a book: listed as it stands first, like on its own page, and found by either
       if (first) first.search += ` ${search}`;
       else texts.set(key, { name: unit ? textName(unit, kindsOf(unit)) : "Title", lang, text: unit ? ownText(unit).split(" ").slice(0, 40).join(" ") : words.join(" "), search,
-        words: unit ? wordings(unit).map((w) => w.join(" ")).join("\n") : "", verses: unit ? versesIn(unit).map((v) => `${v.surah}:${v.from}-${v.to}${v.own ? "=" : ""}`).join(" ") : "" });
+        words: unit ? wordings(unit).map((w) => w.join(" ")).join("\n") : "", verses: unit ? versesIn(unit).map((v) => `${v.surah}:${v.from}-${v.to}${v.own ? "=" : ""}`).join(" ") : "", section: isUntitled(section) ? "" : section.key });
     }
     if (fresh) {
       await sql.run("DELETE FROM met WHERE key IN (SELECT key FROM texts WHERE book_id = ?)", book.id); // its wording may be another now
       await sql.run("DELETE FROM texts WHERE book_id = ?", book.id);
     }
-    const all = [...texts].map(([key, t]): Value[] => [key, book.id, t.name, t.lang, t.text, t.search, t.words, t.verses]);
+    const all = [...texts].map(([key, t]): Value[] => [key, book.id, t.name, t.lang, t.text, t.search, t.words, t.verses, t.section]);
     for (let i = 0; i < all.length; i += 100) {
       const some = all.slice(i, i + 100);
-      await sql.run(`INSERT OR IGNORE INTO texts (key, book_id, name, lang, text, search, words, verses) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
+      await sql.run(`INSERT OR IGNORE INTO texts (key, book_id, name, lang, text, search, words, verses, section) VALUES ${some.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`, ...some.flat());
     }
   }
   /** Books that were on the phone before their texts and titles could be searched and listed. */
@@ -309,7 +315,7 @@ export class Store {
     const names = await this.#names();
     const linked = await this.db.all<NoteRow & { here: string }>(`SELECT DISTINCT ${COLUMNS}, t.key AS here
       ${LINKED} ${WITH_SAID} WHERE t.book_id = ?`, bookId);
-    return [...await this.#notes("AND n.book_id <> ? AND n.target IN (SELECT key FROM book_texts WHERE book_id = ?)", bookId, bookId), ...linked.map((r) => ({ ...toNote(r, names), target: r.here }))].sort((a, b) => a.createdAt - b.createdAt);
+    return [...await this.#notes("AND n.book_id <> ? AND n.target IN (SELECT key FROM book_texts WHERE book_id = ?)", bookId, bookId), ...linked.map((r) => ({ ...toNote(r, names), target: r.here, origin: r.target }))].sort((a, b) => a.createdAt - b.createdAt);
   }
   /** What was written in this book, under every teacher: shown while taking notes. */
   async notesIn(bookId: number): Promise<Note[]> { return this.#notes("AND n.book_id = ? ORDER BY n.created_at", bookId); }
@@ -451,12 +457,12 @@ export class Store {
     this.changed();
   }
 
-  async addNote({ notebooks: [own, ...also], said, choice, ...note }: NewNote): Promise<string> {
+  async addNote({ notebooks: [own, ...also], said, choice, section, ...note }: NewNote): Promise<string> {
     const id = this.#newId(), now = this.#now();
     await this.db.transaction(async (sql) => {
-      await sql.run(`INSERT INTO notes (id, notebook_id, book_id, target, word_from, word_to, quote, heading, body, search, created_at, updated_at, also, said_kind, said_key, said_words)
-        SELECT ?, id, book_id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM notebooks WHERE id = ?`,
-      id, note.target, note.from, note.to, note.quote, note.heading, note.body, searchText({ ...note, said: said ?? null }), now, now, JSON.stringify(also), said?.kind ?? null, said?.key ?? null, said?.words ?? null, own!);
+      await sql.run(`INSERT INTO notes (id, notebook_id, book_id, target, word_from, word_to, quote, heading, body, search, created_at, updated_at, also, said_kind, said_key, said_words, section)
+        SELECT ?, id, book_id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM notebooks WHERE id = ?`,
+      id, note.target, note.from, note.to, note.quote, note.heading, note.body, searchText({ ...note, said: said ?? null }), now, now, JSON.stringify(also), said?.kind ?? null, said?.key ?? null, said?.words ?? null, section ?? null, own!);
       if (said && choice) await this.#mention(sql, said.kind, choice);
     });
     this.changed();
@@ -509,7 +515,7 @@ export class Store {
       const gone = "(SELECT key FROM book_texts t WHERE book_id = ? AND NOT EXISTS (SELECT 1 FROM book_texts o WHERE o.key = t.key AND o.book_id <> t.book_id))";
       await sql.run(`DELETE FROM links WHERE a IN ${gone} OR b IN ${gone}`, bookId, bookId);
       await sql.run(`DELETE FROM met WHERE key IN ${gone}`, bookId);
-      for (const table of ["texts", "book_texts", "parts"]) await sql.run(`DELETE FROM ${table} WHERE book_id = ?`, bookId);
+      for (const table of ["texts", "book_texts", "parts", "bookmarks"]) await sql.run(`DELETE FROM ${table} WHERE book_id = ?`, bookId);
       await sql.run("DELETE FROM books WHERE id = ?", bookId);
       await sql.run("DELETE FROM meta WHERE key IN (?, ?) OR key LIKE ?", `place:${bookId}`, `lessons:${bookId}`, `inside:${bookId}:%`);
       if ((await this.recall<Last>("last", sql))?.bookId === bookId) await this.remember("last", null, sql);
@@ -527,6 +533,22 @@ export class Store {
     await this.db.run(`UPDATE notebooks SET deleted = 0, updated_at = max(updated_at + 1, ?), dirty = 1 WHERE ${needed}`, this.#now());
     this.changed();
     return true;
+  }
+
+  // --- bookmarks ---
+
+  /** Those of a book, in its order. */
+  async bookmarks(bookId: number): Promise<Bookmark[]> {
+    return this.db.all("SELECT row, section, target, page, heading, heading_lang AS headingLang, text, lang FROM bookmarks WHERE book_id = ? ORDER BY page, added_at", bookId);
+  }
+  async bookmark(bookId: number, b: Bookmark): Promise<void> {
+    await this.db.run("INSERT OR IGNORE INTO bookmarks (book_id, row, section, target, page, heading, heading_lang, text, lang, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      bookId, b.row, b.section, b.target, b.page, b.heading, b.headingLang, b.text, b.lang, this.#now());
+    this.changed();
+  }
+  async removeBookmark(bookId: number, row: string): Promise<void> {
+    await this.db.run("DELETE FROM bookmarks WHERE book_id = ? AND row = ?", bookId, row);
+    this.changed();
   }
 
   // --- texts that are the same ---

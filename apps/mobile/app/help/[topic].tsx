@@ -36,7 +36,7 @@ const Teacher = ({ name, letter, tone }: { name: string; letter: string; tone: s
 const PICTURES: Record<string, ReactNode> = {
   take: <View style={{ alignSelf: "stretch", gap: 8 }}>
     <View style={{ flexDirection: "row-reverse", justifyContent: "center" }}>
-      {["الْمَرْءُ", "مَعَ", "مَنْ", "أَحَبَّ"].map((w, i) => <View key={w} style={{ paddingHorizontal: 5, borderRadius: 8, backgroundColor: i === 3 ? color.marked : "transparent" }}><Text style={[script("ar", 26), { color: i === 3 ? color.accent : color.ink }]}>{w}</Text></View>)}
+      {["الْمَرْءُ", "مَعَ", "مَنْ", "أَحَبَّ"].map((w, i) => <View key={w} style={{ paddingHorizontal: 5, borderRadius: 8, backgroundColor: i === 3 ? color.marked : "transparent" }}><Text style={[script("ar", 26), { color: color.ink }]}>{w}</Text></View>)}
     </View>
     <View style={{ paddingVertical: 10, paddingHorizontal: 18, borderRadius: 20, backgroundColor: color.card }}><T>Love decides whose company you keep.</T></View>
   </View>,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { BackHandler, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { BackHandler, Keyboard, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SaidHere } from "../study/model.ts";
 import { isAlone, under } from "../study/names.ts";
@@ -26,7 +27,7 @@ interface Props {
 }
 /** One screen for one thought: the text that was mentioned on top, the note on it below, and one button that saves both. Either can come first. */
 export function AddText({ adding, onChange, onClose, onSave, onDelete, saving, failed, quote, lang, noun, target, names, onTeachers }: Props) {
-  const color = useColor(), { height } = useWindowDimensions(), insets = useSafeAreaInsets(), { kind, said, body, editing } = adding, { one } = KINDS[kind], alone = isAlone(names), own = !!said && !said.key;
+  const color = useColor(), { height } = useWindowDimensions(), insets = useSafeAreaInsets(), { kind, said, body, editing } = adding, { one } = KINDS[kind], alone = isAlone(names), own = !!said && !said.key, up = useKeyboardState((k) => k.isVisible) && Platform.OS !== "web";
   const [finding, setFinding] = useState(false), field = useRef<ComponentRef<typeof TextInput>>(null), chosen = !!said;
   useEffect(() => { if (!chosen) return; const t = setTimeout(() => field.current?.focus(), 300); return () => clearTimeout(t); }, [chosen]); // next comes what was said about it
   useEffect(() => {
@@ -43,6 +44,7 @@ export function AddText({ adding, onChange, onClose, onSave, onDelete, saving, f
           <T as="title" accessibilityRole="header" style={{ fontSize: 24, lineHeight: 28 }}>{editing ? "Change this note" : `Add a ${one}`}</T>
           <Text numberOfLines={1}><T as="small" tone={color.soft}>{`${alone ? "For" : "Mentioned on"} ${quote ? "" : `the whole ${noun}`}`}</T>{!!quote && <Text style={[script(lang, lang === "ar" ? 17 : 14), { lineHeight: undefined, color: color.accent }]}>{quote}</Text>}</Text>
         </View>
+        {up && <IconButton icon="keyboard" label="Close the keyboard" onPress={() => Keyboard.dismiss()} />}
         {editing && <Button look="bare" tone={color.accent} onPress={onDelete}>Delete</Button>}
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 }}>
@@ -51,7 +53,7 @@ export function AddText({ adding, onChange, onClose, onSave, onDelete, saving, f
           : <FindText kind={kind} typed={adding.typed} onType={(typed) => onChange({ ...adding, typed })} without={target} pick={`This is the ${one}`} focus onFocus={setFinding}
             onPick={(c) => onChange(withChoice(adding, c))} onOwn={() => onChange({ ...adding, choice: null, said: { kind, key: null, words: adding.typed.trim(), text: null } })} />}
       </ScrollView>
-      <View style={{ borderTopWidth: 1, borderTopColor: color.line, paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 12) }}>
+      <View style={{ borderTopWidth: 1, borderTopColor: color.line, paddingHorizontal: 20, paddingTop: 12, paddingBottom: up ? 12 : Math.max(insets.bottom, 12) }}>
         <T as="smallStrong" style={{ paddingBottom: 8 }}>{`Your note on this ${one}`}</T>
         <TextInput ref={field} multiline value={body} onChangeText={(text) => onChange({ ...adding, body: text })} textAlignVertical="top" accessibilityLabel={`Your note on this ${one}`}
           placeholder={alone ? "How does it connect?" : "What did the teacher say about it?"} placeholderTextColor={color.soft}

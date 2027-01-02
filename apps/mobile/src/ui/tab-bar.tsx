@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStored } from "../data/use.tsx";
 import { Fade, Icon, Star, T } from "./parts.tsx";
 import { color } from "./theme.ts";
+import { touch } from "./touch.ts";
 
 const TABS = [{ name: "index", label: "Books", icon: "book" }, { name: "notes", label: "Notes", icon: "note" }, { name: "revise", label: "Revise", icon: "cards" }] as const;
 
@@ -21,12 +22,12 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
     <View style={{ marginTop: -32, paddingTop: 32, paddingBottom: Math.max(insets.bottom, 8), alignItems: "center", pointerEvents: "box-none" }}>
       <Fade height={36} />
       <View accessibilityRole="tablist" onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: "row", width: "100%", maxWidth: 480, paddingHorizontal: 0 }}>
-        {width > 0 && <Animated.View style={[{ position: "absolute", left: 0, top: 2 }, moved]}><Star size={44} fill={color.marked} /></Animated.View>}
+        {width > 0 && <Animated.View style={[{ position: "absolute", left: 0, top: 2 }, moved]}><Star size={44} fill={color.place} /></Animated.View>}
         {TABS.map(({ name, label, icon }) => {
           const route = state.routes.find((r) => r.name === name)!, here = state.routes[state.index]!.key === route.key, tone = here ? color.accent : color.soft;
           return (
             <Pressable key={name} accessibilityRole="tab" accessibilityState={{ selected: here }} accessibilityLabel={label} style={{ flex: 1, height: 64, alignItems: "center", paddingTop: 12, gap: 3 }}
-              onPress={() => { const e = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true }); if (!here && !e.defaultPrevented) navigateToTab(route.key); }}>
+              onPress={() => { const e = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true }); if (!here && !e.defaultPrevented) { touch.tick(); navigateToTab(route.key); } }}>
               <Icon name={icon} size={24} tone={tone} /><T as="smallStrong" tone={tone}>{label}</T>
             </Pressable>
           );

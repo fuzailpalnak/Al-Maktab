@@ -8,8 +8,8 @@ import { Icon, T } from "./parts.tsx";
 import { script, useColor } from "./theme.ts";
 
 interface Box { x: number; y: number; w: number; h: number }
-/** How the words look: tinted where there are notes while studying, underlined while writing. */
-export interface Look { noted: boolean[]; whole: boolean; lit: Range | null; /** What is lit stands out from the other notes */ strong?: boolean; /** Words that a new highlight begins at, though the one before is noted too */ breaks?: boolean[]; /** This text is the one being studied */ now?: boolean; studying: boolean }
+/** How the words look: marked in yellow where there are notes, and in a stronger yellow where words are chosen. */
+export interface Look { noted: boolean[]; /** Noted only somewhere else, and shown here as a reference */ refer?: boolean[]; whole: boolean; lit: Range | null; /** Words that a new highlight begins at, though the one before is noted too */ breaks?: boolean[]; /** This text is the one being studied */ now?: boolean; studying: boolean }
 /** One line as printed, and how it is set. */
 export interface Line { text: string; size: number; bold?: boolean; tone: string }
 /** The number of a footnote, standing after its word. */
@@ -17,9 +17,10 @@ interface Mark { note: number; no: string; open: boolean }
 
 interface Hands {
   look: Look;
-  onTap: (word: number) => void;
+  /** `y` is where the finger is on the screen */
+  onTap: (word: number, y: number) => void;
   /** A finger slides over words; `done` when it is lifted. Not given while studying. */
-  onSlide?: (range: Range, done: boolean) => void;
+  onSlide?: (range: Range, done: boolean, y: number) => void;
 }
 interface WordsProps extends Hands { lines: Line[]; lang: string; center?: boolean; header?: boolean; marks?: Map<number, Mark[]>; onMark?: (note: number) => void }
 
@@ -66,24 +67,24 @@ export function Words({ lines: printed, lang, look, onTap, onSlide, center, head
     onActivate: (e) => {
       if (down.current === null) return;
       slide.current = { start: down.current, last: wordAt(e.x, e.y) ?? down.current };
-      onSlide?.(range(), false);
+      onSlide?.(range(), false, e.absoluteY);
     },
     onUpdate: (e) => {
       const word = slide.current && wordAt(e.x, e.y);
       if (!slide.current || word === null || word === slide.current.last) return;
       slide.current.last = word;
-      onSlide?.(range(), false);
+      onSlide?.(range(), false, e.absoluteY);
     },
-    onFinalize: () => {
-      if (slide.current) onSlide?.(range(), true);
+    onFinalize: (e) => {
+      if (slide.current) onSlide?.(range(), true, e.absoluteY);
       slide.current = null;
     },
   });
-  const tap = useTapGesture({ runOnJS: true, maxDistance: 10, onActivate: (e) => { const word = wordAt(e.x, e.y); if (word === null) return; const mark = markAt(e.x, word); if (mark === null) onTap(word); else onMark?.(mark); } });
+  const tap = useTapGesture({ runOnJS: true, maxDistance: 10, onActivate: (e) => { const word = wordAt(e.x, e.y); if (word === null) return; const mark = markAt(e.x, word); if (mark === null) onTap(word, e.absoluteY); else onMark?.(mark); } });
   const gesture = useExclusiveGestures(pan, tap);
 
   const isLit = (at: number) => !!look.lit && at >= look.lit.from && at <= look.lit.to;
-  const fillOf = (at: number) => (isLit(at) && look.strong ? color.accent : look.now && look.noted[at] ? color.markedNow : isLit(at) || (look.studying && look.noted[at]) ? color.marked : look.studying && look.whole ? color.markedWhole : "transparent");
+  const fillOf = (at: number) => (isLit(at) ? color.lit : look.noted[at] ? (look.now ? color.markedNow : color.marked) : look.refer?.[at] ? color.referMark : look.studying && look.whole ? color.markedWhole : "transparent");
   const rtl = lang !== "en", room = roomOf(rtl);
   return (
     <GestureDetector gesture={gesture} touchAction="pan-y" userSelect="none">
@@ -92,19 +93,18 @@ export function Words({ lines: printed, lang, look, onTap, onSlide, center, head
           <View key={i} style={{ flexDirection: rtl ? "row-reverse" : "row", flexWrap: "wrap", justifyContent: center ? "center" : "flex-start" }}
             onLayout={({ nativeEvent: { layout: l } }) => { lineBoxes.current[i] = { x: l.x, y: l.y, w: l.width, h: l.height }; }}>
             {line.words.map(({ text, at }, nth) => {
-              const lit = isLit(at), noted = look.noted[at], fill = fillOf(at), own = marks?.get(at);
+              const fill = fillOf(at), own = marks?.get(at);
               // a highlight is round where it begins and where it ends
               const starts = nth === 0 || look.breaks?.[at] || fillOf(at - 1) !== fill ? 8 : 0, ends = nth === line.words.length - 1 || look.breaks?.[at + 1] || fillOf(at + 1) !== fill ? 8 : 0, [left, right] = rtl ? [ends, starts] : [starts, ends];
               return (
                 <View key={at} style={{ flexDirection: rtl ? "row-reverse" : "row", backgroundColor: fill, paddingHorizontal: room, borderTopLeftRadius: left, borderBottomLeftRadius: left, borderTopRightRadius: right, borderBottomRightRadius: right }}
                   onLayout={({ nativeEvent: { layout: l } }) => { wordBoxes.current[at] = { x: l.x, y: l.y, w: l.width, h: l.height, line: i }; }}>
-                  <Text style={[script(lang, line.size, line.bold), { color: lit && look.strong ? color.onChoice : lit || own?.some((m) => m.open) ? color.accent : line.tone }]}>{text}</Text>
+                  <Text style={[script(lang, line.size, line.bold), { color: own?.some((m) => m.open) ? color.accent : line.tone }]}>{text}</Text>
                   {own?.map((m) => (
                     <View key={m.note} testID="mark" style={{ marginHorizontal: 3, marginTop: Math.round(line.size * (lang === "ur" ? 0.5 : 0.3)) }} onLayout={({ nativeEvent: { layout: l } }) => { markBoxes.current[`${at}/${m.note}`] = { x: l.x, w: l.width }; }}>
                       <Badge no={m.no} open={m.open} />
                     </View>
                   ))}
-                  {!look.studying && noted && <View style={{ position: "absolute", left: 2, right: 2, bottom: lang === "ar" ? 3 : 1, height: 2, backgroundColor: color.accent }} />}
                 </View>
               );
             })}

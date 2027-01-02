@@ -34,14 +34,26 @@ export function useBookList(rows: Row[], /** Key of a row, or (from a search) of
     }
     if (settling.current === index) settling.current = null;
   }, []);
+  const scrollBy = useCallback((by: number) => {
+    const l = list.current;
+    l?.scrollToOffset({ offset: l.getAbsoluteLastScrollOffset() - l.getFirstItemOffset() + by, animated: true, skipFirstItemOffset: false });
+  }, []);
   /** Moves the page up when something that was opened reaches below what can be seen. */
   const reveal = useCallback((y: number, tall: number) => {
-    const l = list.current, below = y + Math.min(tall, height * 0.4) - (height - 180);
-    if (l && below > 0) l.scrollToOffset({ offset: l.getAbsoluteLastScrollOffset() - l.getFirstItemOffset() + below, animated: true, skipFirstItemOffset: false });
-  }, [height]);
+    const below = y + Math.min(tall, height * 0.4) - (height - 180);
+    if (below > 0) scrollBy(below);
+  }, [height, scrollBy]);
+  /** The first row of which more than an edge can be seen. */
+  const inSight = (): number => {
+    const l = list.current;
+    if (!l) return place.current;
+    const { startIndex, endIndex } = l.computeVisibleIndices(), from = l.getAbsoluteLastScrollOffset() - l.getFirstItemOffset();
+    for (let i = Math.max(0, startIndex); i <= endIndex; i++) { const at = l.getLayout(i); if (at && at.y + at.height - from > 72) return i; }
+    return place.current;
+  };
   const reached = (top: number, bottom: number) => { place.current = top; onReached(top, bottom); };
   return {
-    first, reveal, go: settle,
+    first, reveal, scrollBy, inSight, go: settle,
     goWithTitle: useCallback((index: number, wait?: number) => settle(withTitle(rows, index), wait), [settle, rows]),
     /** Where to be when the list comes back */
     comeBackTo: (index: number) => { reached(index, index); settling.current = index || null; },

@@ -5,6 +5,7 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop, type SvgProps } from "react-native-svg";
 import { titleOf } from "../study/names.ts";
 import type { Title } from "@almaktab/contracts";
+import { touch } from "./touch.ts";
 import { color, coverOf, font, night, press, rubric, script, type, useColor, type Colors, type Tones } from "./theme.ts";
 
 export function T({ as = "body", tone, style, name, ...props }: TextProps & { as?: keyof typeof type; tone?: string; /** The name of a book: set in Arabic letters when it is Arabic */ name?: boolean }) {
@@ -143,20 +144,21 @@ const ICONS = {
   bin: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
   link: "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1",
   speech: "M4 5h16v11H10l-5 4v-4H4z", offline: "M3 3l18 18M7 18.5a4.5 4.5 0 0 1-.6-8.96M10 5.5a6 6 0 0 1 8 5.1 4 4 0 0 1 2.6 5.4",
+  bookmark: "M7 4h10v16l-5-4-5 4z", keyboard: "M3 5h18v10H3zM7 8.5h.1M12 8.5h.1M17 8.5h.1M8.5 11.7h7M9 18.5l3 2.5 3-2.5",
   person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6",
 };
 export type IconName = keyof typeof ICONS;
-export function Icon({ name, size = 20, tone }: { name: IconName; size?: number; tone?: string }) {
+export function Icon({ name, size = 20, tone, solid }: { name: IconName; size?: number; tone?: string; /** Filled, not only drawn */ solid?: boolean }) {
   const color = useColor();
-  return <Svg width={size} height={size} viewBox="0 0 24 24"><Path d={ICONS[name]} stroke={tone ?? color.soft} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>;
+  return <Svg width={size} height={size} viewBox="0 0 24 24"><Path d={ICONS[name]} stroke={tone ?? color.soft} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill={solid ? tone ?? color.soft : "none"} /></Svg>;
 }
 
-export function IconButton({ icon, label, onPress, tone, fill, disabled, style }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean; tone?: string; fill?: string; style?: StyleProp<ViewStyle> }) {
+export function IconButton({ icon, label, onPress, tone, fill, disabled, solid, style }: { icon: IconName; solid?: boolean; label: string; onPress: () => void; disabled?: boolean; tone?: string; fill?: string; style?: StyleProp<ViewStyle> }) {
   const color = useColor();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={!!disabled} onPress={onPress} hitSlop={4}
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={!!disabled} onPress={() => { touch.tick(); onPress(); }} hitSlop={4}
       style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: fill ?? color.button, opacity: disabled ? 0.4 : pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] }, style]}>
-      <Icon name={icon} tone={tone ?? color.ink} />
+      <Icon name={icon} tone={tone ?? color.ink} solid={!!solid} />
     </Pressable>
   );
 }
@@ -171,7 +173,7 @@ export function Button({ children, onPress, look = "quiet", icon, after, big, di
   const c = useColor(), made = lookOf(look, c), disabled = off && !busy;
   const { fill, tone } = disabled ? { fill: c.line, tone: c.soft } : { fill: made.fill, tone: own ?? made.tone };
   return (
-    <Pressable accessibilityRole="button" {...(label && { accessibilityLabel: label })} accessibilityState={{ disabled: !!off || !!busy, busy: !!busy, ...(look === "on" && { selected: true }) }} disabled={!!off || !!busy} onPress={onPress}
+    <Pressable accessibilityRole="button" {...(label && { accessibilityLabel: label })} accessibilityState={{ disabled: !!off || !!busy, busy: !!busy, ...(look === "on" && { selected: true }) }} disabled={!!off || !!busy} onPress={() => { touch.tick(); onPress(); }}
       style={({ pressed }) => [{ height: big ? 56 : 44, borderRadius: 28, paddingHorizontal: look === "bare" ? 8 : big ? 24 : 18, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", backgroundColor: fill, opacity: pressed ? 0.8 : 1, transform: [{ scale: pressed ? 0.97 : 1 }], ...(big && look === "main" && !disabled && { boxShadow: "0 10px 24px rgba(168,36,28,0.24)" }) }, style]}>
       {look === "main" && !disabled && <View style={[over, { borderRadius: 28, overflow: "hidden" }]}><Surface tones={press} down /></View>}
       {busy ? <ActivityIndicator size="small" color={tone} /> : icon && <View><Icon name={icon} size={16} tone={tone} /></View>}

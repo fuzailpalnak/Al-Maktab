@@ -20,6 +20,7 @@ export interface More {
   /** How far into the book a section is, 0 to 1. Not of a book that is here whole */ far: (section: StudySection) => number | undefined;
   /** The last rows are near */ onEnd?: () => void;
   /** Its own contents, which show what is on the phone */ onContents?: () => void;
+  /** To a row that is in a part which is not open */ onGo?: (row: string) => void;
 }
 /** Shamela asks to be named where its texts are used. */
 export function Source({ id }: { id: number }) {
@@ -72,6 +73,7 @@ function Reading({ book, notes, place, nth, last, earlier, onPlace, onContents, 
     far: (s) => s.page / book.pageCount,
     onEnd: () => { if (!failed) void get(next); },
     onContents: () => { void store.recall<string>(`place:${book.id}`).then((key) => onContents(placeOf(key))); },
+    onGo: (row) => { const to = placeOf(row); if (to) onPlace(to); },
     ...(earlier !== null && { head: <View style={{ alignItems: "center", paddingTop: 8 }}><Button look="bare" icon="up" onPress={() => onPlace({ page: earlier })}>Earlier pages</Button></View> }),
     foot: next > last ? <Source id={book.id} /> : (
       <View style={{ alignItems: "center", paddingTop: 32, paddingHorizontal: 20, gap: 8 }}>

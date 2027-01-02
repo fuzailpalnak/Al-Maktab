@@ -5,11 +5,13 @@ import Animated, { FadeInRight, ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Store } from "../../src/data/store.ts";
 import { useStore } from "../../src/data/use.tsx";
-import { historyOf, mentionsIn, rowsOf, targetOf, type Note, type Row } from "../../src/study/model.ts";
-import { AWAY, count, inDays, nounOf, onDay, plainTitle, verseName } from "../../src/study/names.ts";
+import { historyOf, isReference, mentionsIn, rowsOf, targetOf, type Note, type Row } from "../../src/study/model.ts";
+import { count, inDays, nounOf, onDay, plainTitle, verseName } from "../../src/study/names.ts";
 import { after, ANSWERS, dayOf, type Answer, type Memory } from "../../src/study/schedule.ts";
 import { Loading } from "../../src/ui/loading.tsx";
 import { MentionedNote, SaidCard, saidBy } from "../../src/ui/said-card.tsx";
+import { Elsewhere } from "../../src/ui/read-notes.tsx";
+import { touch } from "../../src/ui/touch.ts";
 import { NoteLine } from "../../src/ui/note-line.tsx";
 import { NoteMeta } from "../../src/ui/note-meta.tsx";
 import { Button, Icon, IconButton, Panel, PointStar, Rise, Rubric, Star, T } from "../../src/ui/parts.tsx";
@@ -66,7 +68,7 @@ export default function Revise() {
     if (last.asked !== null) { const was = cards[last.asked]!; void store.review(targetOf(was.row), was.memory, null); }
     setQueue(last.queue); setCame(last.came); setPast(past.slice(0, -1)); setTurn(turn + 1); setShown(true);
   };
-  const { row } = card, { title, lang } = row;
+  const { row } = card, others = card.notes.filter((n) => isReference(n, card.bookId, row.section.key) && !n.mentionedAt), { title, lang } = row;
   const verse = row.unit && verseName(row.unit);
   const progress = `${known} of ${cards.length} known`;
   return (
@@ -85,12 +87,13 @@ export default function Revise() {
               : <Text style={[script(lang, 20, true), { color: color.onDark }]}>{title.script?.text ?? title.roman}</Text>}
           </Panel>
           {!shown ? <T tone={color.soft} style={{ paddingHorizontal: 4, paddingTop: 24 }}>What did you learn about this? Say it to yourself, then check.</T>
-            : historyOf(card.notes, row.words, null).flatMap((g) => g.notes.map((n, i) => ({ n, quote: i ? "" : g.quote, whole: !i && !g.quote }))).map(({ n, quote, whole }, i) => (
+            : historyOf(card.notes.filter((n) => !isReference(n, card.bookId, row.section.key)), row.words, null).flatMap((g) => g.notes.map((n, i) => ({ n, quote: i ? "" : g.quote, whole: !i && !g.quote }))).map(({ n, quote, whole }, i) => (
               <Rise key={n.id} after={Math.min(i, 5) * 70} style={{ paddingHorizontal: 4, paddingTop: 20 }}>
                 {whole && <T as="smallStrong" tone={color.accent}>{`On the whole ${nounOf(row.unit)}`}</T>}
-                <NoteLine body={n.body} quote={quote} lang={lang} over={n.said && <SaidCard said={n.said} label={saidBy(n.said, n.teachers)} />}><NoteMeta note={n} book={n.bookId === card.bookId ? undefined : card.names.get(n.bookId) ?? AWAY} /></NoteLine>
+                <NoteLine body={n.body} quote={quote} lang={lang} over={n.said && <SaidCard said={n.said} label={saidBy(n.said, n.teachers)} />}><NoteMeta note={n} /></NoteLine>
               </Rise>
             ))}
+          {shown && others.length > 0 && <View style={{ paddingTop: 20 }}><Elsewhere notes={others} row={row} bookId={card.bookId} names={card.names} /></View>}
           {shown && mentionsIn(card.notes).map((n) => <View key={`${n.id}m`} style={{ paddingHorizontal: 4, paddingTop: 20 }}><MentionedNote note={n} book={card.names.get(n.bookId)} /></View>)}
           {shown && <Button look="bare" icon="book" style={{ alignSelf: "flex-start", marginTop: 12, marginLeft: -4 }} onPress={() => router.push(`/read/${card.bookId}?study=1&at=${encodeURIComponent(targetOf(row))}`)}>See it in the book</Button>}
         </Animated.View>
@@ -111,7 +114,7 @@ function Answers({ memory, onAnswer }: { memory: Memory | null; onAnswer: (said:
   return ANSWERS.map((said) => {
     const main = said === "knew", when = inDays(after(memory, said, now).dueDay - dayOf(now));
     return (
-      <Pressable key={said} accessibilityRole="button" accessibilityLabel={`${SAID[said]}. Comes back: ${when}`} onPress={() => onAnswer(said)}
+      <Pressable key={said} accessibilityRole="button" accessibilityLabel={`${SAID[said]}. Comes back: ${when}`} onPress={() => { touch.tick(); onAnswer(said); }}
         style={({ pressed }) => ({ flex: 1, height: 68, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: main ? color.accent : color.button, opacity: pressed ? 0.8 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] })}>
         <T as="strong" tone={main ? color.onAccent : color.ink} numberOfLines={1} adjustsFontSizeToFit>{SAID[said]}</T><T as="small" tone={main ? color.onAccent : color.soft}>{when}</T>
       </Pressable>
@@ -127,6 +130,7 @@ function backOf(came: Memory[], now: number): string {
 }
 function Done({ texts, came, onDone }: { texts: number; came: Memory[]; onDone: () => void }) {
   const insets = useSafeAreaInsets();
+  useEffect(() => touch.kept(), []);
   return (
     <View style={{ flex: 1, backgroundColor: color.accent }}>
       <LightBar /><Rubric />

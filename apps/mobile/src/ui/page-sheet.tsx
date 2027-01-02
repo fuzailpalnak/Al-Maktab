@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Over } from "./over.tsx";
 import { Icon, IconButton, sheet, T } from "./parts.tsx";
 import { Segment } from "./segment.tsx";
+import { touch } from "./touch.ts";
 import { font, SIZES, useColor, type Page } from "./theme.ts";
 
 /** From the bottom: how the page looks. The book stays in full light above it, and changes with every touch. */
@@ -36,7 +37,7 @@ export function PageSheet({ page, onPage, onClose }: { page: Page; onPage: (page
 function Also({ on, onPress, children }: { on: boolean; onPress: () => void; children: string }) {
   const color = useColor();
   return (
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on }} aria-checked={on} onPress={onPress}
+    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on }} aria-checked={on} onPress={() => { touch.tick(); onPress(); }}
       style={({ pressed }) => ({ flex: 1, height: 56, borderRadius: 28, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: on ? color.accentTint : color.button, opacity: pressed ? 0.7 : 1 })}>
       <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: on ? 0 : 2, borderColor: color.soft, backgroundColor: on ? color.accent : "transparent" }}>
         {on && <Icon name="check" size={14} tone={color.onChoice} />}
@@ -51,7 +52,7 @@ const THUMB = 28, LAST = SIZES.length - 1;
 function Sizes({ size, onSize }: { size: number; onSize: (size: number) => void }) {
   const color = useColor(), at = Math.max(0, SIZES.indexOf(size)), [width, setWidth] = useState(0), x = useSharedValue(at);
   useEffect(() => { x.set(withTiming(at, { duration: 160 })); }, [at, x]);
-  const room = Math.max(0, width - THUMB), go = (to: number) => { const next = Math.min(LAST, Math.max(0, to)); if (next !== at) onSize(SIZES[next]!); };
+  const room = Math.max(0, width - THUMB), go = (to: number) => { const next = Math.min(LAST, Math.max(0, to)); if (next !== at) { touch.tick(); onSize(SIZES[next]!); } };
   const step = useRef(go), under = (left: number) => Math.round(((left - THUMB / 2) / (room || 1)) * LAST);
   step.current = go;
   const pan = usePanGesture({ runOnJS: true, minDistance: 0, onBegin: (e) => step.current(under(e.x)), onUpdate: (e) => step.current(under(e.x)) });

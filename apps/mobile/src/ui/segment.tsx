@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { T } from "./parts.tsx";
+import { touch } from "./touch.ts";
 import { useColor } from "./theme.ts";
 
 /** One of two, within reach of the thumb. */
@@ -16,7 +17,7 @@ export function Segment({ labels, second, onChange }: { labels: readonly [string
         {labels.map((label, i) => {
           const chosen = second === !!i;
           return (
-            <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: chosen }} onPress={() => { if (!chosen) onChange(!!i); }} style={{ flex: 1, height: 48, alignItems: "center", justifyContent: "center" }}>
+            <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: chosen }} onPress={() => { if (!chosen) { touch.tick(); onChange(!!i); } }} style={{ flex: 1, height: 48, alignItems: "center", justifyContent: "center" }}>
               <T as="strong" tone={chosen ? color.ink : color.soft}>{label}</T>
             </Pressable>
           );

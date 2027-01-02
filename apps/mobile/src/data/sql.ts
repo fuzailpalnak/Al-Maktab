@@ -169,6 +169,16 @@ const MIGRATIONS = [`
   -- what stands at these keys; only on this phone, and found again on another. Listed in texts too, under book 0, so that it is linked like any text
   CREATE TABLE mentioned (key TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, author TEXT, ref TEXT, text TEXT NOT NULL) WITHOUT ROWID;
   DELETE FROM meta WHERE key = 'since';                        -- asks the server for all once more: an older app passed over them
+`, `
+  -- where a note was written, only on this phone: a text can stand in a book twice. NULL when that is not known, '' on pages without a title
+  ALTER TABLE notes ADD COLUMN section TEXT;
+  -- places in a book to come back to, only on this phone. heading and text are kept for the list, as a part of a long book may not be here
+  CREATE TABLE bookmarks (
+    book_id INTEGER NOT NULL, row TEXT NOT NULL, section TEXT NOT NULL, target TEXT NOT NULL, page INTEGER NOT NULL,
+    heading TEXT NOT NULL, heading_lang TEXT NOT NULL, text TEXT NOT NULL, lang TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (book_id, row)
+  ) WITHOUT ROWID;
+  ALTER TABLE texts ADD COLUMN section TEXT NOT NULL DEFAULT '';  -- the key of the title it stands under, itself for a title
+  DELETE FROM texts;                                           -- made again for the books already here
 `];
 
 export async function migrate(db: Database): Promise<void> {

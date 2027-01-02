@@ -42,6 +42,8 @@ export const nounOf = (unit: StudyUnit | null) => (!unit ? "section" : unit.vers
 export const isAlone = (teachers: string[]) => teachers.every((t) => t === "On my own");
 
 export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+/** How many notes were taken here, and how many only stand here as references. */
+export const countBoth = (notes: number, references: number) => [notes || !references ? count(notes, "note") : "", references ? count(references, "reference") : ""].filter(Boolean).join(", ");
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 export const month = (at: number) => { const d = new Date(at); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 export const day = (at: number) => { const d = new Date(at); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };

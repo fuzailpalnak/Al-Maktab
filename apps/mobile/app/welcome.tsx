@@ -10,6 +10,7 @@ import { Button, Rise, Rubric, Rule, T } from "../src/ui/parts.tsx";
 import { TeacherStars } from "../src/ui/teachers.tsx";
 import { LightBar, Screen } from "../src/ui/screen.tsx";
 import { color, script } from "../src/ui/theme.ts";
+import { touch } from "../src/ui/touch.ts";
 
 const TITLE = wordsOfLine(LESSON_TITLE), WORDS = [...wordsOf(LESSON), ...TITLE], TEXT = WORDS.length - TITLE.length;
 
@@ -25,8 +26,8 @@ export default function Welcome() {
       {WORDS.slice(from, to).map((w, i) => {
         const at = from + i, on = at === marked;
         return (
-          <Pressable key={at} accessibilityRole="button" onPress={() => setTried(at)} style={{ paddingHorizontal: 5, borderRadius: 10, backgroundColor: !on ? "transparent" : tried === null ? color.markedWhole : color.marked }}>
-            <Text style={[look, { color: on ? color.accent : color.ink }]}>{w}</Text>
+          <Pressable key={at} accessibilityRole="button" onPress={() => { touch.tick(); setTried(at); }} style={{ paddingHorizontal: 5, borderRadius: 10, backgroundColor: !on ? "transparent" : tried === null ? color.marked : color.lit }}>
+            <Text style={[look, { color: color.ink }]}>{w}</Text>
           </Pressable>
         );
       })}

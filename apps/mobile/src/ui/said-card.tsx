@@ -3,8 +3,9 @@ import { Pressable, Text, View } from "react-native";
 import type { Note, SaidHere } from "../study/model.ts";
 import { AWAY, isAlone } from "../study/names.ts";
 import { KINDS, OWN, type Said } from "../study/said.ts";
-import { Icon, Slip, T } from "./parts.tsx";
+import { Icon, T } from "./parts.tsx";
 import { NoteMeta } from "./note-meta.tsx";
+import { Reference } from "./reference.tsx";
 import { script, useColor } from "./theme.ts";
 
 /** The mentioned text in a few lines: what it is, where it stands, and how it begins. */
@@ -32,26 +33,15 @@ export function Source({ author, ref_ }: { author: string | null; ref_: string |
 /** What stands over it under a note. */
 export const saidBy = (said: Said, teachers: string[]) => (isAlone(teachers) ? `This note is about this ${KINDS[said.kind].one}` : `The teacher mentioned this ${KINDS[said.kind].one}`);
 
-interface MentionedProps { note: Note; /** Of the book it was written in */ book: string | undefined; onPlace?: (() => void) | undefined; /** In place of its words, where they can be changed */ children?: ReactNode }
+interface MentionedProps { note: Note; /** Of the book it was written in */ book: string | undefined; /** The place can be opened */ open?: boolean; /** As in `Reference` */ said?: boolean; /** In place of its words, where they can be changed */ children?: ReactNode }
 /** A note that stands on a text because it was mentioned elsewhere: first why it is here, with the place it was written at, then what it says. */
-export function MentionedNote({ note, book, onPlace, children }: MentionedProps) {
-  const color = useColor(), { heading, quote } = note.mentionedAt!, one = KINDS[note.said!.kind].one, arabic = (text: string) => /\p{Script=Arabic}/u.test(text);
-  const place = (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 8, marginBottom: 12, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 20, backgroundColor: color.button }}>
-      <Slip book={note.bookId} />
-      <View style={{ flex: 1 }}>
-        <T as="small" name tone={color.soft}>{book ?? AWAY}</T>
-        {!!heading && <Text numberOfLines={1} style={[script(arabic(heading) ? "ar" : "en", arabic(heading) ? 19 : 15), { color: color.ink, textAlign: "left" }]}>{heading}</Text>}
-        {!!quote && <Text numberOfLines={1} style={[script(arabic(quote) ? "ar" : "en", arabic(quote) ? 19 : 15), { color: color.accent, textAlign: "left" }]}>{quote}</Text>}
-      </View>
-      {onPlace && <Icon name="next" size={18} />}
-    </View>
-  );
+export function MentionedNote({ note, book, open, said, children }: MentionedProps) {
+  const { heading, quote } = note.mentionedAt!, one = KINDS[note.said!.kind].one;
   return (
     <View testID="mentioned">
-      <T as="strong">{isAlone(note.teachers) ? `You wrote about this ${one} while studying` : `Your teacher mentioned this ${one} while explaining`}</T>
-      {onPlace ? <Pressable accessibilityRole="button" accessibilityLabel={`See the place in ${book ?? "the book"}`} onPress={onPlace} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>{place}</Pressable> : place}
-      {children ?? <>{!!note.body && <T>{note.body}</T>}<NoteMeta note={note} /></>}
+      <Reference note={note} book={book ?? AWAY} text={heading} quote={quote} {...(open && { open })} {...(said && { said })} why={isAlone(note.teachers) ? `You wrote about this ${one} while studying another text, in` : `Your teacher mentioned this ${one} while explaining another text, in`}>
+        {children ?? <>{!!note.body && <T style={{ paddingTop: 12 }}>{note.body}</T>}<NoteMeta note={note} /></>}
+      </Reference>
     </View>
   );
 }

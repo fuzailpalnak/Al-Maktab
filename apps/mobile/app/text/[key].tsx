@@ -1,8 +1,8 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Store } from "../../src/data/store.ts";
 import { useStore, useStored } from "../../src/data/use.tsx";
@@ -11,13 +11,14 @@ import { fromShamela, verseOfKey } from "../../src/study/said.ts";
 import { AWAY, count, textName } from "../../src/study/names.ts";
 import { LinkText } from "../../src/ui/link-text.tsx";
 import { Loading } from "../../src/ui/loading.tsx";
-import { NoteRow, Undo } from "../../src/ui/note-row.tsx";
+import { NoteRow, UNDER_FIELD, Undo } from "../../src/ui/note-row.tsx";
 import { Button, Header, Icon, Slip, T } from "../../src/ui/parts.tsx";
 import { booksOf } from "../../src/ui/read-notes.tsx";
 import { MentionedNote, Source } from "../../src/ui/said-card.tsx";
 import { SameText } from "../../src/ui/same-text.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
 import { color, nightPage, PAGE, script, type Page } from "../../src/ui/theme.ts";
+import { touch } from "../../src/ui/touch.ts";
 import { UnitText, Words, type Line, type Look } from "../../src/ui/unit-text.tsx";
 
 const NO_WORDS: string[] = [];
@@ -64,16 +65,16 @@ function About({ target, parts, question, page, names }: { target: string } & Fo
   if (picking) return <LinkText without={parts.map((p) => p.target)} onClose={close} onPick={(other) => { setPicking(false); void answer(other, true, "Linked. Their notes stand together now."); }} />;
   const asked = question && done?.other !== question.target ? question : null;
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+    <View style={{ flex: 1 }}>
       <Header title={fromShamela(target) ? called : unit ? textName(unit, kindsOf(unit)) : isSection(target) ? "Title" : "Text"} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: Math.max(insets.bottom, 16) + 88 }}>
+      <KeyboardAwareScrollView bottomOffset={UNDER_FIELD} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: Math.max(insets.bottom, 16) + 88 }}>
         {parts.filter((p) => !(done && !done.same && done.other === p.target)).map((p, i) => (
           <OneText key={p.target} {...p} page={page} names={names} first={!i} onDeleted={onDeleted} onUnlink={() => void answer(p.target, false, "Unlinked. Each text has its own notes again.")} />
         ))}
         {asked && parts[0]!.row && <SameText key={asked.target} row={asked.row!} than={parts[0]!.row.words} book={names.get(booksOf([...asked.notes, ...asked.mentions])[0] ?? 0) ?? AWAY}
           onAnswer={(same) => void answer(asked.target, same, same ? "Linked. Their notes stand together now." : "Kept apart. You will not be asked again.")} />}
         {parts[0]!.notes.length + parts[0]!.mentions.length > 0 && <Button look="bare" icon="link" style={{ alignSelf: "flex-start", height: 56, marginTop: 8, paddingHorizontal: 0 }} onPress={() => setPicking(true)}>Link another text</Button>}
-      </ScrollView>
+      </KeyboardAwareScrollView>
       {told && (
         <Animated.View key={`${told.other}${told.same}`} entering={FadeInDown.duration(240)} accessibilityLiveRegion="polite" style={{ position: "absolute", left: 20, right: 20, bottom: Math.max(insets.bottom, 16) + 8, flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 6, paddingLeft: 20, paddingRight: 8, borderRadius: 28, backgroundColor: color.ink }}>
           <T as="small" tone={color.onInk} style={{ flex: 1 }}>{told.text}</T>
@@ -81,7 +82,7 @@ function About({ target, parts, question, page, names }: { target: string } & Fo
         </Animated.View>
       )}
       {deleted && <View style={{ borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.card, paddingBottom: insets.bottom }}><Undo id={deleted} onDone={() => setDeleted(null)} /></View>}
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -94,8 +95,8 @@ function OneText({ target, row: fresh, notes, mentions, own, page, names, first,
   // the notes on the word that was tapped; all of them when there are none left on it
   const on = word === null ? [] : notesAt(notes, words, word), one = on.length > 0, shown = one ? on : notes;
   const lit = one ? locate(on[0]!, words) : null;
-  const look = useMemo<Look>(() => ({ noted: marksOf(notes, words).words, breaks: breaksOf(notes, words), whole: false, lit, strong: true, studying: true }), [notes, words, lit?.from, lit?.to]);
-  const tap = useCallback((w: number) => setWord((now) => (now === w ? null : w)), []);
+  const look = useMemo<Look>(() => ({ noted: marksOf(notes, words).words, breaks: breaksOf(notes, words), whole: false, lit, studying: true }), [notes, words, lit?.from, lit?.to]);
+  const tap = useCallback((w: number) => { touch.tick(); setWord((now) => (now === w ? null : w)); }, []);
   const heading = useMemo<Line[]>(() => (row && !unit ? [{ text: row.title.script?.text ?? row.title.roman, bold: true, tone: color.ink, size: lang === "ur" ? 21 : lang === "ar" ? 27 : 20 }] : []), [row, unit, lang]);
   const text = (
     <View key="text">
@@ -117,13 +118,14 @@ function OneText({ target, row: fresh, notes, mentions, own, page, names, first,
       {!books.length && !!source && fromShamela(target) && <View style={{ paddingTop: 8, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: color.line }}>
         <T as="smallStrong" name>{source.name}</T><Source author={source.author} ref_={source.ref} /><T as="small" tone={color.soft}>Text from Shamela</T></View>}
       {books.map((id, i) => {
-        const here = shown.filter((n) => n.bookId === id);
+        const here = shown.filter((n) => n.bookId === id), places = [...new Map(here.flatMap((n) => (n.place && !isSection(target) ? [[n.place.key, n.place] as const] : []))).values()];
         return (i === 0 || here.length > 0) && (
           <View key={id} style={i > 0 && { marginTop: 8, borderTopWidth: 1, borderTopColor: color.line }}>
             <Pressable accessibilityRole="button" accessibilityLabel={names.has(id) ? `See it in ${names.get(id)}` : AWAY} disabled={!names.has(id)} onPress={() => router.push(`/read/${id}?study=1&at=${encodeURIComponent(target)}`)}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingTop: 4, opacity: pressed ? 0.6 : 1 })}>
               <Slip book={id} /><T as="smallStrong" name style={{ flex: 1 }}>{names.get(id) ?? AWAY}</T>{own && !i && <T as="small" tone={color.soft}>Linked by you</T>}{names.has(id) && <Icon name="next" size={18} />}
             </Pressable>
+            {places.map((p) => <View key={p.key} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 24 }}><T as="small" tone={color.soft}>Section</T><Text numberOfLines={1} style={[script(p.lang, p.lang === "ur" ? 14 : p.lang === "ar" ? 18 : 15), { flex: 1, color: color.soft, textAlign: "left" }]}>{p.title}</Text></View>)}
             {i === 0 && text}
             {historyOf(here, words, word).map((g) => (
               <View key={g.quote || "whole"} style={{ paddingTop: 8, paddingBottom: 4 }}>
@@ -137,7 +139,7 @@ function OneText({ target, row: fresh, notes, mentions, own, page, names, first,
       })}
       {mentions.map((n) => (
         <View key={n.id} style={{ paddingTop: 16, ...(books.length > 0 && { marginTop: 8, borderTopWidth: 1, borderTopColor: color.line }) }}>
-          <MentionedNote note={n} book={names.get(n.bookId)} onPlace={names.has(n.bookId) ? () => router.push(`/read/${n.bookId}?study=1&at=${encodeURIComponent(n.mentionedAt!.target)}`) : undefined}><NoteRow note={n} onDeleted={onDeleted} /></MentionedNote>
+          <MentionedNote note={n} book={names.get(n.bookId)} open><NoteRow note={n} onDeleted={onDeleted} /></MentionedNote>
         </View>
       ))}
       {!first && !again && <Button look="bare" style={{ alignSelf: "flex-end", paddingHorizontal: 0 }} label={`Unlink ${names.get(books[0] ?? 0) ?? source?.name ?? "this text"}`} onPress={onUnlink}>Unlink</Button>}

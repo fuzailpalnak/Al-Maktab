@@ -64,9 +64,21 @@ A released app needs `EXPO_PUBLIC_LIBRARY_URL` and `EXPO_PUBLIC_NOTES_URL`, with
   Everyone has a colour, by the order they were first studied under (`src/ui/teachers.tsx`).
 - **Taking notes** (`src/reader/write.tsx`) marks the words that have notes, whoever taught them. A tap on one shows
   what every teacher taught about it, over the field for more.
+  - Nothing comes up while a finger still slides; the bar waits until it is lifted (`sliding`). Then the page moves so that the chosen words stay
+    in sight (`keepInSight`).
+  - The bar never grows over the room above the keyboard: what was noted before gives way and Save stays in sight. Whether the keyboard is up is
+    asked of the phone (`useKeyboardState`), never told by the focus of the field: after another app was open the field does not hear of it.
+  - A note closed before it is saved is kept with its place (`left`), and "Go on" leads back to it.
+- **Yellow and blue.** Words with notes are marked yellow, chosen ones in a stronger yellow. Blue is only for references: notes that were taken
+  somewhere else and stand here because the text is the same or was mentioned (`isReference` in `src/study/model.ts`). Each stands in a
+  `Reference` (`src/ui/reference.tsx`), which says why it is here and names the book and section. Use it wherever such a note is shown.
+  The section comes from `notes.section`, kept on this phone only, or else from the first place the text stands at in its book (`texts.section`).
+- **Bookmarks** (`src/ui/bookmarks.tsx`, table `bookmarks`) are places in a book, by the key of their row, on this phone only: the server
+  does not know them.
+- **Touch feedback** is all in `src/ui/touch.ts`, one feeling for each meaning. `Button` and `IconButton` have it already.
 - **Studying** (`src/reader/study.tsx`) only shows notes; nothing can be added or changed there. It begins with the list of all
   texts with notes (`app/study/[id].tsx`). The notes stand right under their text, those from other books too, and Next goes from
-  text to text. Where it stopped is in `meta` (`study:…`), apart from the place of the lessons (`place:…`).
+  text to text. A text that stands in the book twice is studied where its note was taken (`stopsOf`). Where it stopped is in `meta` (`study:…`), apart from the place of the lessons (`place:…`).
 - **The page** (`src/reader/row-view.tsx`, for both): sections stand in ink under a line with the star, those inside them in a
   lighter tone under a plain line. Printed numbers are left out. What is on the book's first page is set as a title page.
   `src/reader/book-list.ts` finds and keeps the place in the book.

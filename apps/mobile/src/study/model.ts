@@ -31,6 +31,21 @@ export interface Note {
   said: SaidHere | null;
   /** Set when it stands here only because its text was mentioned: where it was written. `target` is then the mentioned text. */
   mentionedAt?: { target: string; heading: string; quote: string };
+  /** The title it was written under, when this phone knows; `sure` when it was kept with the note, and not taken from the first place its text stands at. */
+  place: { key: string; title: string; lang: string; sure: boolean } | null;
+  /** The key its text has in its own book, when `target` is that of the same text here. */
+  origin?: string;
+}
+/** Whether it stands under this title of this book only because the text is the same, or was mentioned: it was written somewhere else. */
+export const isReference = (n: Pick<Note, "bookId" | "mentionedAt" | "place">, bookId: number, section: string): boolean =>
+  !!n.mentionedAt || n.bookId !== bookId || !!n.place?.sure && n.place.key !== section;
+/** Where to open the book a note was written in. */
+export const originOf = (n: Pick<Note, "mentionedAt" | "origin" | "target">) => n.mentionedAt?.target ?? n.origin ?? n.target;
+/** Notes that were written under the same title of the same book together, the one written last first. */
+export function byPlace(notes: Note[]): Note[][] {
+  const places = new Map<string, Note[]>();
+  for (const n of [...notes].sort((a, b) => b.createdAt - a.createdAt)) { const key = `${n.bookId} ${n.place?.key ?? ""}`; places.set(key, [...places.get(key) ?? [], n]); }
+  return [...places.values()];
 }
 /** With what this phone knows of it: null until it was found again on a new phone, or when it is still to be chosen. */
 export interface SaidHere extends Said { text: { name: string; author: string | null; ref: string | null; text: string } | null }
@@ -159,10 +174,16 @@ export function shownRows(book: StudyBook, noted: Set<string>): Row[] {
     return !sub || sub.key !== r.unit!.key || noted.has(sub.key);
   });
 }
-/** Where studying stops: the rows with notes, in the order of the book. A text that stands twice counts once. */
-export function stopsOf(rows: Row[], on: Map<string, Note[]>): number[] {
-  const seen = new Set<string>();
-  return rows.flatMap((r, i) => { const t = targetOf(r); return on.has(t) && !seen.has(t) ? (seen.add(t), [i]) : []; });
+/** Where studying stops: the rows with notes, in the order of the book. A text that stands twice counts once: where a note on it was taken, or else where it stands first. */
+export function stopsOf(rows: Row[], on: Map<string, Note[]>, bookId: number): number[] {
+  const stops = new Map<string, { at: number; own: boolean }>();
+  rows.forEach((r, at) => {
+    const t = targetOf(r), notes = on.get(t), before = stops.get(t);
+    if (!notes || before?.own) return;
+    const own = notes.some((n) => !isReference(n, bookId, r.section.key));
+    if (!before || own) stops.set(t, { at, own });
+  });
+  return [...stops.values()].map((s) => s.at).sort((a, b) => a - b);
 }
 /** What a text says, without the words that introduce it. */
 export function ownText(unit: Pick<StudyUnit, "lines">): string {

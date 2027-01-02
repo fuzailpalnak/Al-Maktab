@@ -3,8 +3,8 @@ import { useMemo, useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStored } from "../../src/data/use.tsx";
-import { byTarget, kindsOf, ownText, shownRows, stopsOf, targetOf, type Row } from "../../src/study/model.ts";
-import { count, plainTitle, textName } from "../../src/study/names.ts";
+import { byTarget, isReference, kindsOf, ownText, shownRows, stopsOf, targetOf, type Row } from "../../src/study/model.ts";
+import { count, countBoth, plainTitle, textName } from "../../src/study/names.ts";
 import { Loading } from "../../src/ui/loading.tsx";
 import { Button, Fade, Header, rowStyle, Settle, T } from "../../src/ui/parts.tsx";
 import { Screen } from "../../src/ui/screen.tsx";
@@ -22,7 +22,7 @@ export default function StudyList() {
   const texts = useMemo(() => {
     if (!book || !found) return null;
     const on = byTarget(only ? found.notes.filter((n) => n.teachers.includes(only)) : found.notes), rows = shownRows(book, new Set(on.keys()));
-    return stopsOf(rows, on).map((i, nth, all) => ({ row: rows[i]!, notes: on.get(targetOf(rows[i]!))!, teachers: names.filter((t) => on.get(targetOf(rows[i]!))!.some((n) => n.teachers.includes(t))), first: !nth || rows[all[nth - 1]!]!.section !== rows[i]!.section }));
+    return stopsOf(rows, on, id).map((i, nth, all) => ({ row: rows[i]!, notes: on.get(targetOf(rows[i]!))!, teachers: names.filter((t) => on.get(targetOf(rows[i]!))!.some((n) => n.teachers.includes(t))), first: !nth || rows[all[nth - 1]!]!.section !== rows[i]!.section }));
   }, [book, found, names, only]);
   const at = texts?.findIndex((t) => targetOf(t.row) === found!.at) ?? -1, notes = new Set(texts?.flatMap((t) => t.notes.map((n) => n.id))).size; // one from another book can stand on two texts here
   const open = (row: Row) => router.push(`/read/${id}?study=1&at=${encodeURIComponent(targetOf(row))}${only ? `&only=${encodeURIComponent(only)}` : ""}`);
@@ -36,7 +36,7 @@ export default function StudyList() {
         </ScrollView>}
         <FlatList data={texts} keyExtractor={(t) => t.row.key} contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 140 }}
           ListEmptyComponent={<T tone={color.soft} style={{ paddingTop: 16 }}>There are no notes in this book yet. Take some first, and they will be here to study.</T>}
-          renderItem={({ item: t, index }) => <TextRow {...t} notes={t.notes.length} several={names.length > 1} here={index === at} onPress={() => open(t.row)} />} />
+          renderItem={({ item: t, index }) => <TextRow {...t} notes={t.notes.length} references={t.notes.filter((n) => isReference(n, id, t.row.section.key)).length} several={names.length > 1} here={index === at} onPress={() => open(t.row)} />} />
         <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 44, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 20), pointerEvents: "box-none" }}>
           <Fade />
           {texts.length ? <Button look="main" big onPress={() => open(texts[Math.max(0, at)]!.row)}>{at < 0 ? "Start from the first" : `Continue, ${at + 1} of ${texts.length}`}</Button>
@@ -47,7 +47,7 @@ export default function StudyList() {
   );
 }
 
-function TextRow({ row, notes, teachers, several, first, here, onPress }: { row: Row; notes: number; teachers: string[]; /** The book has more than one */ several: boolean; /** The first of its section */ first: boolean; /** Where studying stopped */ here: boolean; onPress: () => void }) {
+function TextRow({ row, notes, references, teachers, several, first, here, onPress }: { row: Row; notes: number; /** Of them, those taken somewhere else */ references: number; teachers: string[]; /** The book has more than one */ several: boolean; /** The first of its section */ first: boolean; /** Where studying stopped */ here: boolean; onPress: () => void }) {
   const { unit, lang } = row, title = row.title.script;
   return (
     <View>
@@ -56,7 +56,7 @@ function TextRow({ row, notes, teachers, several, first, here, onPress }: { row:
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <T as="smallStrong" tone={color.accent}>{unit ? textName(unit, kindsOf(unit)) : "Title"}</T>
           {here && <View style={{ paddingHorizontal: 10, paddingVertical: 1, borderRadius: 12, backgroundColor: color.accentTint }}><T as="smallStrong" tone={color.accent}>You stopped here</T></View>}
-          <T as="small" tone={color.soft} style={{ flex: 1, textAlign: "right" }}>{count(notes, "note")}</T>
+          <T as="small" tone={references === notes ? color.refer : color.soft} style={{ flex: 1, textAlign: "right" }}>{countBoth(notes - references, references)}</T>
           {several && <TeacherStars names={teachers} size={22} />}
         </View>
         <Text numberOfLines={2} style={[script(lang, lang === "ar" ? 21 : lang === "ur" ? 16 : 15, !unit), { color: color.ink }]}>{unit ? ownText(unit) : title?.text ?? row.title.roman}</Text>

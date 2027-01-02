@@ -9,7 +9,12 @@ export const color = {
   accent: "#A8241C", onAccent: "#FFFFFF", accentTint: "#F8ECEA",
   /** Points of the star still to be lit. */
   unlit: "#E3D3CC",
-  marked: "#F3D9D5", markedWhole: "#FAEFED", /** Noted words of the text that is being studied */ markedNow: "#EDBFB8",
+  /** Behind the chosen place in the bar at the bottom. */
+  place: "#F3D9D5",
+  /** Words with notes, as with a marker pen. */
+  marked: "#FCEBA4", markedWhole: "#FEF8E1", /** Noted words of the text that is being studied */ markedNow: "#F9DA6B", /** Words chosen just now */ lit: "#F5C93F",
+  /** What was noted somewhere else and stands here as a reference: never in the colours of the notes of this place. */
+  refer: "#2F5D7C", referTint: "#E8F0F5", referMark: "#CFE1EC",
   /** What stands on ink, on the accent when it marks a choice, and the chosen half of a switch. */
   onInk: "#FAFAF8", onChoice: "#FFFFFF", thumb: "#FFFFFF",
 };
@@ -17,7 +22,8 @@ export type Colors = Record<keyof typeof color, string>;
 /** The same colours for reading in the dark. Only the reader has a night page. */
 export const nightPage: Colors = {
   ...color, paper: "#171311", card: "#241E1A", sunk: "#2E2722", button: "#2E2722", line: "#382F29",
-  ink: "#F1EAE1", soft: "#B8AEA3", accent: "#F0978B", accentTint: "#3A2320", marked: "#5A2A25", markedWhole: "#2F201D", markedNow: "#7A3A33",
+  ink: "#F1EAE1", soft: "#B8AEA3", accent: "#F0978B", accentTint: "#3A2320", marked: "#574514", markedWhole: "#292315", markedNow: "#6B5617", lit: "#806512",
+  refer: "#9CC4DE", referTint: "#1D2A33", referMark: "#27414F",
   onInk: "#171311", onChoice: "#171311", thumb: "#4D423A",
 };
 /** How someone likes to read: the height of the Arabic, what stands under it, day or night. */
